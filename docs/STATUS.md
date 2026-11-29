@@ -1,4 +1,4 @@
-# Status: v0.1.1 (2026-11-29)
+# Status: v0.1.2 (2026-11-29)
 
 An honest list of what is finished and what is not. Plans are in `docs/ROADMAP.md`; every bug, UI/UX
 finding and gap is in `docs/QA.md`.

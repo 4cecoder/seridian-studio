@@ -32,8 +32,17 @@ jobs:
       - name: Unit tests
         run: zig build test
 
+      # Build for a portable CPU baseline (x86-64-v2), not the CI runner's own CPU: a native build
+      # used AVX-512 and crashed with "illegal instruction" on machines without it.
       - name: Build (ReleaseSafe)
-        run: zig build -Doptimize=ReleaseSafe
+        run: zig build -Doptimize=ReleaseSafe -Dcpu=x86_64_v2
+
+      - name: Check the build uses no AVX instructions
+        run: |
+          set -euo pipefail
+          for f in zig-out/bin/seridian zig-out/bin/seridian-studio zig-out/lib/libdaw-engine.so.* zig-out/lib/libdaw-ui.so.*; do
+            if objdump -d "$f" | grep -qE '%(ymm|zmm)'; then echo "$f uses AVX registers" >&2; exit 1; fi
+          done
 
       - name: Package
         run: |
