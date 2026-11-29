@@ -19,7 +19,7 @@ const audio_settings = @import("../config/audio_settings.zig");
 const instrument_types = @import("../instruments/instrument_types.zig");
 const control_limits = @import("control_limits");
 
-const version_string = "0.1.0";
+const version_string = "0.1.1";
 const app_binary = "seridian-studio";
 const window_title = "Seridian Studio";
 const state_file_name = "seridian-state.json";

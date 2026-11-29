@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag such as v0.2.0 to publish a build. `seridian update` installs the
+# Push a tag such as v0.2.0 to publish a build. A future `seridian update` will install the
 # latest non-prerelease release published here.
 on:
   push:
@@ -40,7 +40,7 @@ jobs:
           set -euo pipefail
           name="seridian-studio-${GITHUB_REF_NAME}-linux-x86_64"
           mkdir "$name"
-          cp -a zig-out/bin zig-out/lib LICENSE THIRD_PARTY_NOTICES.md "$name"/
+          cp -a zig-out/bin zig-out/lib packaging LICENSE THIRD_PARTY_NOTICES.md "$name"/
           tar -czf "$name.tar.gz" "$name"
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
 

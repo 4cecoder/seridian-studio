@@ -18,17 +18,25 @@ prefix="${PREFIX:-/usr/local}"
 dest="${DESTDIR:-}"
 app="$dest$prefix/lib/seridian-studio"
 
-for f in zig-out/bin/seridian-studio zig-out/bin/seridian zig-out/lib/libdaw-engine.so.0.1.0 zig-out/lib/libdaw-ui.so.0.1.0; do
-    [ -e "$root/$f" ] || { echo "missing $f: run 'zig build -Doptimize=ReleaseSafe' first" >&2; exit 1; }
+# Two layouts: a source tree after `zig build` (files under zig-out/) and an unpacked release
+# tarball (bin/ and lib/ next to packaging/).
+if [ -e "$root/zig-out/bin/seridian-studio" ]; then
+    built="$root/zig-out"
+else
+    built="$root"
+fi
+for f in bin/seridian-studio bin/seridian; do
+    [ -e "$built/$f" ] || { echo "missing $f: run 'zig build -Doptimize=ReleaseSafe' first" >&2; exit 1; }
 done
+ls "$built"/lib/libdaw-engine.so.* "$built"/lib/libdaw-ui.so.* >/dev/null 2>&1 || { echo "missing libdaw-*.so in $built/lib" >&2; exit 1; }
 
 # Install into a fresh directory and swap it in, so an update never leaves a
 # half-copied tree behind a running launcher.
 staging="$app.new"
 rm -rf "$staging"
 mkdir -p "$staging/bin" "$staging/lib"
-cp -a "$root"/zig-out/bin/seridian-studio "$root"/zig-out/bin/seridian "$staging/bin/"
-cp -a "$root"/zig-out/lib/libdaw-* "$staging/lib/"
+cp -a "$built"/bin/seridian-studio "$built"/bin/seridian "$staging/bin/"
+cp -a "$built"/lib/libdaw-* "$staging/lib/"
 rm -rf "$app.old"
 [ -e "$app" ] && mv "$app" "$app.old"
 mv "$staging" "$app"
