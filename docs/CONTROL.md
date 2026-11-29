@@ -206,8 +206,34 @@ and lanes with the saved ones; a project file written before these were saved op
 | Command | Reply |
 |---------|-------|
 | `save PATH` | `ok`. Creates the folder (and parents), then writes `project.daw` and the per-track MIDI files. |
-| `open PATH` | `ok`. Replaces the session with the one in the folder and stops playback. |
+| `open PATH` | `ok`. Replaces the session with the one in the folder and stops playback. A session whose files are damaged follows the rule below: `ok loaded with problems: <what>` or an `error:`. |
 | `export PATH` | `ok peak P` (P is the peak of the 16-bit stereo WAV, three decimals). Playback must be stopped: `stop playback before exporting`. The WAV is as long as the last note or clip ends plus a 2 s tail (10 s for an empty session). A session that would need more than 30 minutes is refused at once with `error: could not export the WAV to PATH: the session is longer than the 30 minute export limit` and no file is written (the render runs on the UI thread, so a longer one would freeze the app; QA B44, a background export is B18). |
+
+**Damaged session files.** `open` never crashes or hangs on a corrupt or cut `project.daw` or `midi_trackN.bin`, and never
+loads half of a damaged file in silence. It does one of two things:
+
+1. It refuses: `error: could not open the session PATH: <cause>`, the status bar says `Could not open the session: <cause>`,
+   and the session in memory is untouched (notes, mixer and tempo are as they were). This is for a `project.daw` that
+   cannot be a project file: `project.daw is empty` (also only blanks), `project.daw is not a text file` (a NUL byte),
+   `project.daw has no [Project] section`, `project.daw is larger than 256 KB`. No track file is read before
+   `project.daw` is accepted.
+2. It loads what is valid and says what it left out: the reply is `ok loaded with problems: <what>` and the status bar
+   `Loaded with problems: <what>` (about 10 s). The list is cut with `...` at 160 characters. What is not valid keeps its
+   default (`project.daw`) or its track stays empty (`midi_trackN.bin`):
+   - a line that is not `key = value`, or outside a section: `line N is not key = value`, `line N is outside a section`;
+   - a value that is not a plain decimal or is outside its range: `Section.key is not usable` (bpm 20..300, master volume
+     0..1, track gain 0..1.5, pan -1..1, sample rate 8000..384000, clip and effect counts within the maxima, finite times
+     and gains, automation points `beat:value`, at most 128 per lane);
+   - keys and sections a whole file always has: `bpm is missing`, `master_volume is missing`, `tracks 3-8 are missing`
+     (a cut file);
+   - a track file that is empty, cut or the wrong size (16 bytes plus 19 per note), has a damaged clip header, more than
+     200000 notes, or a note with a start outside 0..1000000 beats, a length that is not above 0, a pitch or velocity above
+     127 or a muted flag other than 0 or 1: `midi_track3.bin: truncated`, `midi_track3.bin: a note has a pitch above 127`.
+     A damaged track file is not loaded at all, never in part, and the track's old notes are cleared like any other.
+
+   A session without problems still answers a plain `ok`. A missing `midi_trackN.bin` is not a problem (the track has no
+   notes). Unknown keys and sections are ignored, so a newer file still opens. (QA B13, B14; e2e `corrupt_midi_is_reported`,
+   `corrupt_project_is_handled`.)
 
 A failure names the path and the cause from the operating system or the engine. Errors for files (the text is
 checked against the app by the e2e test `doc_error_texts`):
@@ -217,6 +243,7 @@ error: could not create the folder /usr/seridian-e2e/x: permission denied
 error: could not create the folder /proc/version/x: not a directory
 error: could not create the folder /proc/version: not a directory
 error: could not open the session /nonexistent-e2e: no project.daw in that folder
+error: could not open the session /tmp/x: project.daw is empty
 error: could not export the WAV to /proc/version/out.wav: not a directory
 error: usage: save <path>
 error: usage: open <path>
