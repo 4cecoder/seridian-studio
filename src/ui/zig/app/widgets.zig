@@ -15,6 +15,7 @@ const window_input = @import("../window_input.zig");
 const track_names = @import("../track_names.zig");
 const arrangement_math = @import("../arrangement_math.zig");
 const ruler_math = @import("../ruler_math.zig");
+const layout_math = @import("../layout_math.zig");
 
 const app = &st.app;
 
@@ -139,9 +140,22 @@ pub fn style_toggle_button(button: raven.Rid, on: c_int, on_color: [*c]const f32
     }
 }
 
+/// Narrowest horizontal padding a fixed button gets when its text needs the room.
+const FIXED_BUTTON_MIN_PADDING: f32 = 3.0;
+/// Slack added to the measured text so anti-aliased edges are not cut.
+const FIXED_BUTTON_TEXT_SLACK: f32 = 1.5;
+
+/// A button of `width` x `height` whose text always fits: the theme pads each side, which left 4 px for the "M" of
+/// a 28 px mute button and cut its glyph (QA U14), so the padding shrinks and, if need be, the button widens
+/// (layout_math.fitFixedButton).
 pub fn make_fixed_button(text: [*c]const u8, width: f32, height: f32) raven.Rid {
     const button = raven.Rbutton_create(text);
-    raven.Rwidget_set_size(button, width, height);
+    var text_width: f32 = 0.0;
+    var text_height: f32 = 0.0;
+    raven.Rfont_measure_text(raven.R_INVALID_ID, raven.Rwidget_get_metric(button, raven.R_METRIC_FONT_SIZE), text, &text_width, &text_height);
+    const fit = layout_math.fitFixedButton(width, text_width + FIXED_BUTTON_TEXT_SLACK, raven.Rwidget_get_metric(button, raven.R_METRIC_PADDING_X), FIXED_BUTTON_MIN_PADDING);
+    raven.Rwidget_set_metric(button, raven.R_METRIC_PADDING_X, fit.padding_x);
+    raven.Rwidget_set_size(button, fit.width, height);
     return button;
 }
 
@@ -416,8 +430,6 @@ pub fn update_arrangement_length() void {
     const bar_seconds = ruler_math.barStartSeconds(ruler_grid(), 2);
     raven.Rtimeline_set_duration(app.timeline, arrangement_math.arrangementSeconds(end, bar_seconds));
 }
-
-const layout_math = @import("../layout_math.zig");
 
 /// How many tracks, from the first, the strips and lanes show now: all of them in a full mixer, in a compact one
 /// those up to the last that holds clips, notes, an instrument or an armed track, plus the track the piano roll shows.

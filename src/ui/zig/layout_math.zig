@@ -84,6 +84,18 @@ pub fn selectionAfterClear(used: []const bool, cleared: usize) usize {
     return last;
 }
 
+/// A button of a fixed size: the width it gets and the horizontal padding it is given so its text is not clipped.
+pub const ButtonFit = struct { width: f32, padding_x: f32 };
+
+/// Fits `text_width` into a button asked to be `requested_width` wide. The theme's `theme_padding_x` on each side
+/// is too much for a narrow button (the glyph of "M" in a 28 px button was clipped to look like "N", QA U14), so the
+/// padding shrinks down to `min_padding_x` before the button is widened.
+pub fn fitFixedButton(requested_width: f32, text_width: f32, theme_padding_x: f32, min_padding_x: f32) ButtonFit {
+    const room = (requested_width - text_width) / 2.0;
+    const padding = @min(theme_padding_x, @max(min_padding_x, room));
+    return .{ .width = @max(requested_width, text_width + 2.0 * padding), .padding_x = padding };
+}
+
 test "viewReply: shown or hidden, or that the mixer is in its own window" {
     try testing.expectEqualStrings("mixer shown", viewReply(.mixer, true, false));
     try testing.expectEqualStrings("mixer hidden", viewReply(.arrange, false, false));
@@ -174,4 +186,37 @@ test "L6: a compact mixer keeps at least one track and the track being edited" {
 test "L6: with every track used, compact is the same as full" {
     const all: [8]bool = @splat(true);
     try testing.expectEqual(@as(usize, 8), visibleTrackCount(&all, true, null));
+}
+
+test "U14: the padding shrinks before a fixed button is widened" {
+    // "M" is about 13 px wide at 14 px; the theme pads 12 px a side, so a 28 px button left 4 px for it
+    const m = fitFixedButton(28.0, 13.0, 12.0, 3.0);
+    try testing.expectEqual(@as(f32, 28.0), m.width);
+    try testing.expectEqual(@as(f32, 7.5), m.padding_x);
+    try testing.expect(m.width - 2.0 * m.padding_x >= 13.0);
+}
+
+test "U14: a button that fits with the theme padding keeps it" {
+    const fit = fitFixedButton(104.0, 40.0, 12.0, 3.0);
+    try testing.expectEqual(@as(f32, 104.0), fit.width);
+    try testing.expectEqual(@as(f32, 12.0), fit.padding_x);
+}
+
+test "U14: a text wider than the button at minimum padding widens the button" {
+    const fit = fitFixedButton(28.0, 40.0, 12.0, 3.0);
+    try testing.expectEqual(@as(f32, 46.0), fit.width);
+    try testing.expectEqual(@as(f32, 3.0), fit.padding_x);
+}
+
+test "U14: the text always fits inside the button, over a sweep of widths" {
+    var w: f32 = 4.0;
+    while (w < 120.0) : (w += 3.5) {
+        var requested: f32 = 16.0;
+        while (requested < 140.0) : (requested += 7.0) {
+            const fit = fitFixedButton(requested, w, 12.0, 3.0);
+            try testing.expect(fit.width >= requested);
+            try testing.expect(fit.width - 2.0 * fit.padding_x >= w);
+            try testing.expect(fit.padding_x <= 12.0 and fit.padding_x >= 3.0);
+        }
+    }
 }
