@@ -56,6 +56,9 @@ pub const Binding = struct {
     cmd: bool,
     shift: bool,
     action: Action,
+    /// The Control key itself, on every platform: Super (the window manager's key on Linux, Cmd on macOS) does not
+    /// match, and the help always says "Ctrl". For a key whose Cmd form belongs to the system (Cmd+M minimizes).
+    ctrl_only: bool = false,
 };
 
 /// The single keymap table.
@@ -83,7 +86,7 @@ pub const bindings = [_]Binding{
     .{ .key = 'E', .cmd = true, .shift = true, .action = .file_export_wav },
     .{ .key = 'P', .cmd = true, .shift = true, .action = .popout_piano_roll },
     .{ .key = 'M', .cmd = true, .shift = true, .action = .popout_mixer },
-    .{ .key = 'M', .cmd = true, .shift = false, .action = .toggle_mixer },
+    .{ .key = 'M', .cmd = true, .shift = false, .action = .toggle_mixer, .ctrl_only = true },
     .{ .key = key_f11, .cmd = false, .shift = false, .action = .toggle_fullscreen },
     // Plain keys kept from the original timeline shortcuts. Plain letters stay free for the computer-keyboard piano.
     .{ .key = key_equal, .cmd = false, .shift = false, .action = .zoom_in },
@@ -95,9 +98,13 @@ pub const bindings = [_]Binding{
 pub fn lookup(key: i32, modifiers: u32) Action {
     if ((modifiers & piano_math.modifier_alt) != 0) return .none;
     const cmd_held = (modifiers & (piano_math.modifier_ctrl | piano_math.modifier_super)) != 0;
+    const ctrl_held = (modifiers & piano_math.modifier_ctrl) != 0;
+    const super_held = (modifiers & piano_math.modifier_super) != 0;
     const shift_held = (modifiers & modifier_shift) != 0;
     for (bindings) |b| {
-        if (b.key == key and b.cmd == cmd_held and b.shift == shift_held) return b.action;
+        if (b.key != key or b.cmd != cmd_held or b.shift != shift_held) continue;
+        if (b.ctrl_only and (!ctrl_held or super_held)) continue;
+        return b.action;
     }
     return .none;
 }
@@ -205,7 +212,7 @@ fn keyName(out: *Writer, key: i32) RenderError!void {
 
 fn writeBinding(out: *Writer, b: Binding, platform: Platform) RenderError!void {
     if (b.cmd) {
-        try out.put(cmdName(platform));
+        try out.put(if (b.ctrl_only) "Ctrl" else cmdName(platform));
         try out.put("+");
     }
     if (b.shift) try out.put("Shift+");
@@ -427,12 +434,25 @@ test "lookup: mixer popout" {
 
 test "L1: Ctrl+M shows or hides the docked mixer, and the help lists it under View" {
     try testing.expectEqual(Action.toggle_mixer, lookup('M', piano_math.modifier_ctrl));
-    try testing.expectEqual(Action.toggle_mixer, lookup('M', piano_math.modifier_super));
     var buf: [help_capacity]u8 = undefined;
     const text = try renderHelp(&buf, .linux_windows);
     try testing.expect(std.mem.indexOf(u8, text, "Ctrl+M  Show / hide Mixer") != null);
     const view_at = std.mem.indexOf(u8, text, "VIEW").?;
     try testing.expect(std.mem.indexOf(u8, text, "Ctrl+M").? > view_at);
+}
+
+test "U12: Super+M and Cmd+M are not the mixer toggle; on macOS it is the Control key, not Cmd" {
+    // Super is the window manager's key on Linux and Cmd (Minimize) on macOS: never ours
+    try testing.expectEqual(Action.none, lookup('M', piano_math.modifier_super));
+    try testing.expectEqual(Action.none, lookup('M', piano_math.modifier_super | piano_math.modifier_ctrl));
+    try testing.expectEqual(Action.none, lookup('M', 0));
+    // the popout keeps its Cmd/Ctrl + Shift
+    try testing.expectEqual(Action.popout_mixer, lookup('M', piano_math.modifier_super | modifier_shift));
+    var buf: [help_capacity]u8 = undefined;
+    const mac = try renderHelp(&buf, .macos);
+    try testing.expect(std.mem.indexOf(u8, mac, "Ctrl+M  Show / hide Mixer") != null);
+    try testing.expect(std.mem.indexOf(u8, mac, "Cmd+M") == null);
+    try testing.expect(std.mem.indexOf(u8, mac, "Cmd+Shift+M  ") != null);
 }
 
 test "lookup: unbound, missing Cmd, and Alt give none" {
@@ -544,7 +564,10 @@ test "help: Linux render says Ctrl, never Cmd; macOS says Cmd" {
     try testing.expect(std.mem.indexOf(u8, linux, "Ctrl+Shift+S  ") != null);
     var buf2: [help_capacity]u8 = undefined;
     const mac = try renderHelp(&buf2, .macos);
-    try testing.expect(std.mem.indexOf(u8, mac, "Ctrl") == null);
+    // the one exception is the mixer toggle, which is the Control key on macOS because Cmd+M minimizes (U12)
+    var left = std.mem.count(u8, mac, "Ctrl");
+    left -= std.mem.count(u8, mac, "Ctrl+M  Show / hide Mixer");
+    try testing.expectEqual(@as(usize, 0), left);
     try testing.expect(std.mem.indexOf(u8, mac, "Cmd+Shift+S  ") != null);
 }
 

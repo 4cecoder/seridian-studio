@@ -176,7 +176,8 @@ something (track 1 when none does), so the strips and lanes shrink again; a full
 Compact only hides what is shown: the session still has 8 tracks, `state` still lists 8 and `save` still writes 8. A
 note, an instrument or a clip on a hidden track shows it again. The header of the mixer has a Compact / Full button.
 
-The same switch is Ctrl+M (Cmd+M on macOS) in the window, listed in the help under View. While the Mixer window is
+The same switch is Ctrl+M in the window, listed in the help under View. It is the Control key on every platform: Super+M
+is the window manager's on Linux and Cmd+M minimizes on macOS, so neither is bound. While the Mixer window is
 popped out (Ctrl+Shift+M) the docked mixer is collapsed anyway; the choice is kept and applies when the window docks
 again. The choice lives for the session only: it is not saved in the project and a restart shows the mixer again.
 `state` reports it as `view.mixer`. The words are lower case only. The raw socket refuses any other word, or none, with
