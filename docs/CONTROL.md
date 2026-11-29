@@ -164,8 +164,10 @@ for `auto` and `eq`.
 | `view mixer` | `ok mixer shown`. Shows the docked mixer under the arrangement. |
 | `view arrange` | `ok mixer hidden`. Hides it: the arrangement takes the room. |
 | `view toggle` | Flips it; the reply says which way it went. |
-| `view compact` | `ok mixer compact (mixer shown)`, or `(mixer hidden)`, or `(mixer is in its own window)`: it also says whether the mixer is on screen, because compact only changes the strips. The mixer strips and the arrangement lanes of the empty tracks at the end are hidden. A track is empty when it has no clips, no notes, no instrument and is not armed; the track the piano roll shows stays, and at least one track is always shown. Empty tracks between used ones stay. |
-| `view full` | `ok mixer full (mixer shown)`, with the same three endings. Every track is shown again (the default). |
+| `view compact` | `ok mixer compact (mixer shown)`, or `(mixer hidden)`, or `(mixer is in its own window)`: it also says whether the mixer is on screen, because compact only changes the strips. The mixer shows as the compact dock, and the mixer strips and the arrangement lanes of the empty tracks at the end are hidden. A track is empty when it has no clips, no notes, no instrument and is not armed; the track the piano roll shows stays, and at least one track is always shown. Empty tracks between used ones stay. |
+| `view full` | `ok mixer full (mixer shown)`, with the same three endings. The full channel strips, and every track is shown again. When the window is too short to keep the arrangement its room (five track lanes or 55 percent of the area below the transport, whichever is more), the full mixer shows as the compact dock instead; `state` says so in `view.mixer_layout`. |
+
+The mixer has three modes: hidden, compact and full. Compact is the compact dock, one slim row under the arrangement with the name, R, M, S, fader and level of the track the piano roll shows, then the master (the master leaves below 1000 px of window width). The default at startup is compact when the window is 1100 px high or less, otherwise full; the compact dock at startup hides no empty track, only `view compact` does.
 
 While the Mixer window is popped out, `view mixer`, `view arrange` and `view toggle` reply `ok mixer is in its own window`:
 the choice is kept and applies when the window docks again, but nothing changes on screen now, and the reply says so.
@@ -176,13 +178,13 @@ something (track 1 when none does), so the strips and lanes shrink again; a full
 Compact only hides what is shown: the session still has 8 tracks, `state` still lists 8 and `save` still writes 8. A
 note, an instrument or a clip on a hidden track shows it again. The header of the mixer has a Compact / Full button.
 
-The same switch is Ctrl+M in the window, listed in the help under View. It is the Control key on every platform: Super+M
+Ctrl+M in the window cycles hidden, compact, full, hidden (the help lists it under View as "Mixer: hidden, compact, full"); it changes the dock only and never hides the empty tracks. It is the Control key on every platform: Super+M
 is the window manager's on Linux and Cmd+M minimizes on macOS, so neither is bound. While the Mixer window is
 popped out (Ctrl+Shift+M) the docked mixer is collapsed anyway; the choice is kept and applies when the window docks
 again. `save` writes the choice into `project.daw` (`mixer_shown` and `mixer_compact`, `true` or `false`) and `open` puts it back; a
 project file without the keys, or with another value, opens with the mixer shown and full. Changing the view does not make
-the session count as modified. A restart without opening a session still shows the mixer, full.
-`state` reports it as `view.mixer`. The words are lower case only. The raw socket refuses any other word, or none, with
+the session count as modified. A restart without opening a session shows the default above (the mode is not kept between runs, and a saved session records only shown and compact: a session saved while the dock was the startup default opens full).
+`state` reports it as `view.mixer` (wanted), `view.mixer_mode` (`hidden`, `compact` or `full`, as asked for) and `view.mixer_layout` (the same words, as laid out: `full` falls back to `compact` in a short window, and a popped-out mixer leaves nothing docked, so it reads `hidden`). The words are lower case only. The raw socket refuses any other word, or none, with
 ```
 error: usage: view mixer|arrange|toggle|compact|full
 ```
@@ -274,6 +276,7 @@ a command shows that command's result.
 | `view.arrangement.preview_rebuilds` | int | MIDI clip previews redrawn since the app started. A note edit redraws the clip of its track only; a tempo change or `open` redraws all of them. |
 | `view.ruler.bar_seconds`, `beats_per_bar`, `beat_unit` | number, int, int | The arrangement ruler counts in bars: the length of one bar at the current tempo, its beats, and the note value of a beat (the time signature's denominator). Bar N starts at (N-1) * `bar_seconds`; the transport's `Bar N · Beat M` uses the same rule. |
 | `view.title` | string | The title of the main window: `<session> — Seridian Studio`. The session is the last part of its folder (so it follows `open`, `save` and a copied folder), else the project name, else `Untitled Session`. |
+| `view.mixer_mode`, `view.mixer_layout` | string, string | `hidden`, `compact` or `full`: the mode asked for, and the layout on screen (a short window shows `full` as `compact`; a popped-out mixer reads `hidden`). |
 | `view.compact`, `view.visible_tracks` | bool, int | The mixer is compact, and how many tracks (from track 1) the strips and lanes show: 8 when full. |
 | `view.mixer` | bool | The docked mixer is wanted (see `view`). It stays `true` while the Mixer window is open and holds the strips. |
 

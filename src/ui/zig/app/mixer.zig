@@ -871,7 +871,7 @@ pub fn mixer_apply_visibility() void {
     const mode = mixer_effective_mode();
     const popped_out = mixer_popout_is_open() != 0;
     const visible = layout_math.dockVisible(app.mixer_hidden == 0, popped_out);
-    app.mixer_layout = @intFromEnum(mode);
+    app.mixer_layout = @backingInt(mode);
     raven.Rwidget_set_visibility(view.root, if (visible) raven.R_VISIBLE else raven.R_COLLAPSED);
     raven.Rwidget_set_visibility(view.header, if (mode == .full) raven.R_VISIBLE else raven.R_COLLAPSED);
     raven.Rwidget_set_visibility(view.channels, if (mode == .full) raven.R_VISIBLE else raven.R_COLLAPSED);

@@ -340,7 +340,7 @@ pub fn write_state_snapshot() void {
 
     state.view.mixer_shown = if (app.mixer_hidden == 0) 1 else 0;
     state.view.mixer_compact = if (app.mixer_compact != 0) 1 else 0;
-    state.view.mixer_mode = @intFromEnum(fns.mixer_wanted_mode());
+    state.view.mixer_mode = @backingInt(fns.mixer_wanted_mode());
     state.view.mixer_layout = app.mixer_layout;
     state.view.visible_tracks = app.visible_tracks;
     if (app.empty_hint != raven.R_INVALID_ID) state.view.empty_hint = @intFromBool(raven.Rwidget_get_visibility(app.empty_hint) == raven.R_VISIBLE);

@@ -5,6 +5,7 @@ const raven = @import("raven");
 const st = @import("state.zig");
 const ext = @import("externs.zig");
 const responsive = @import("responsive.zig");
+const layout_math = @import("../layout_math.zig");
 const responsive_math = @import("../responsive_math.zig");
 const libc = @import("libc.zig");
 const fns = @import("fns.zig");
@@ -537,15 +538,18 @@ pub fn build_transport() raven.Rid {
     _ = raven.Rwidget_add_child(bar, spacer);
 
     // Engine state pill: grey STOPPED, green PLAYING, red REC.
-    app.engine_status = fns.make_label("STOPPED", 13.0, &st.color_readout);
+    app.engine_status = fns.make_label("STOPPED", layout_math.chip_text_size, &st.color_readout);
     raven.Rlabel_set_font(app.engine_status, raven.Rfont_get_variant(raven.Rfont_get_default(), raven.R_FONT_BOLD));
     raven.Rwidget_set_tooltip(app.engine_status, "Audio engine state");
     raven.Rslot_set_valign(app.engine_status, raven.R_VALIGN_CENTER);
-    app.state_pill = fns.make_panel(app.engine_status, 6.0);
+    app.state_pill = fns.make_panel(app.engine_status, 0.0);
+    raven.Rborder_set_padding(app.state_pill, layout_math.chip_padding_x, layout_math.chip_padding_y, layout_math.chip_padding_x, layout_math.chip_padding_y);
+    // a chip, not a pill the height of the transport: it keeps its own height in the middle of the row
+    raven.Rslot_set_valign(app.state_pill, raven.R_VALIGN_CENTER);
     raven.Rborder_set_background(app.state_pill, st.color_idle_grey[0], st.color_idle_grey[1], st.color_idle_grey[2], 1.0);
-    raven.Rborder_set_corner_radius(app.state_pill, 14.0, 14.0, 14.0, 14.0);
+    raven.Rborder_set_corner_radius(app.state_pill, layout_math.chip_corner_radius, layout_math.chip_corner_radius, layout_math.chip_corner_radius, layout_math.chip_corner_radius);
     _ = raven.Rwidget_add_child(bar, app.state_pill);
-    const pill_width = fns.responsive_text_width("PLAYING", 13.0) * 1.15 + 12.0 + 2.0;
+    const pill_width = layout_math.chipWidth(fns.responsive_text_width("PLAYING", layout_math.chip_text_size) * 1.15) + 2.0;
     fns.responsive_register(&responsive.transport, .{ .widget = app.state_pill, .full = pill_width, .compact = pill_width, .shed = SHED_STATE_PILL, .text_source = app.engine_status });
     fns.responsive_add_more(&responsive.transport, bar);
     return fns.make_panel(bar, 10.0);

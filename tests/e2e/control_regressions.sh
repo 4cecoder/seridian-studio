@@ -578,6 +578,7 @@ test_compact_mixer() {
 test_mixer_modes() {
     echo "== the mixer starts as the compact dock in a window up to 1100 px high; view words and layout (U15)"
     local reply
+    # runs first in the full run: it reads the state the app starts in
     # the headless window is 1440x920: the default is the compact dock, and it is on screen as such
     [ "$(state_field '.view.mixer_mode')" = "compact" ] && pass "the mixer starts compact (window 920 px high)" || fail "start mode: $(state_field '.view.mixer_mode')"
     [ "$(state_field '.view.mixer_layout')" = "compact" ] && pass "and the compact dock is what is laid out" || fail "start layout: $(state_field '.view.mixer_layout')"
@@ -720,7 +721,7 @@ test_view_is_saved() {
     "$CLI" clear 2 >/dev/null 2>&1
 }
 
-ALL="view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer mixer_modes"
+ALL="mixer_modes view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"

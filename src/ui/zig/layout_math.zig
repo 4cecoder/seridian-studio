@@ -126,6 +126,18 @@ pub fn applySlim(command: ViewCommand, slim: bool) bool {
     };
 }
 
+/// The engine state chip (STOPPED, PLAYING, REC) is a small status chip, not a button-sized pill: text size, padding
+/// on each side, and the corner radius that rounds it.
+pub const chip_text_size: f32 = 11.0;
+pub const chip_padding_x: f32 = 8.0;
+pub const chip_padding_y: f32 = 3.0;
+pub const chip_corner_radius: f32 = 9.0;
+
+/// The width of a chip whose widest text is `widest_text` wide.
+pub fn chipWidth(widest_text: f32) f32 {
+    return widest_text + 2.0 * chip_padding_x;
+}
+
 /// How many tracks, from the first, the mixer strips and the arrangement lanes show. `used` says which tracks hold
 /// something (clips, notes, an instrument). A full mixer shows all of them. A compact one drops the empty tracks at
 /// the end, but never the track in `keep` (the one being edited) and never below one track; the empty tracks between
@@ -406,4 +418,10 @@ test "applySlim: compact asks for the dock, full for the strips, the rest leave 
         try testing.expect(applySlim(c, true));
         try testing.expect(!applySlim(c, false));
     }
+}
+
+test "chipWidth: the text plus the padding on both sides, far less than a transport button" {
+    try testing.expectEqual(@as(f32, 56.0 + 16.0), chipWidth(56.0));
+    try testing.expect(chip_text_size < 13.0);
+    try testing.expect(chipWidth(60.0) < 100.0);
 }
