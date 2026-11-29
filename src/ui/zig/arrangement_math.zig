@@ -180,3 +180,48 @@ test "previewNotes: more notes than room are thinned evenly, first and span kept
         try testing.expect(p.x0 >= 0 and p.x1 <= 1.0 and p.y0 >= 0 and p.y1 <= 1.0);
     }
 }
+
+/// The shortest arrangement, in seconds: an empty session still has room to work in.
+pub const min_arrangement_seconds: f64 = 180.0;
+
+/// The longest arrangement the timeline is given, in seconds (one hour). A far note stays in the session, but the
+/// window never asks for more than this.
+pub const max_arrangement_seconds: f64 = 3600.0;
+
+/// How long the arrangement is: the end of the last clip or note rounded up to a whole bar, plus one bar, never
+/// shorter than `min_arrangement_seconds` and never longer than `max_arrangement_seconds`. An unusable end or bar
+/// length (not finite, not positive) counts as no content.
+pub fn arrangementSeconds(content_end_seconds: f64, bar_seconds: f64) f64 {
+    const end = if (std.math.isFinite(content_end_seconds) and content_end_seconds > 0.0) content_end_seconds else 0.0;
+    const wanted = if (std.math.isFinite(bar_seconds) and bar_seconds > 0.0)
+        (@ceil(end / bar_seconds) + 1.0) * bar_seconds
+    else
+        end;
+    return @min(@max(wanted, min_arrangement_seconds), max_arrangement_seconds);
+}
+
+test "arrangementSeconds: an empty or short session keeps the 180 s floor" {
+    try testing.expectEqual(@as(f64, 180.0), arrangementSeconds(0.0, 2.0));
+    try testing.expectEqual(@as(f64, 180.0), arrangementSeconds(100.0, 2.0));
+    try testing.expectEqual(@as(f64, 180.0), arrangementSeconds(std.math.nan(f64), 2.0));
+    try testing.expectEqual(@as(f64, 180.0), arrangementSeconds(-5.0, 2.0));
+}
+
+test "arrangementSeconds: the 88-bar demo at 60 bpm (352 s) is reachable" {
+    // 4/4 at 60 bpm: a bar is 4 s; 88 bars end at 352 s, which is a whole bar, so one more bar: 356 s.
+    try testing.expectEqual(@as(f64, 356.0), arrangementSeconds(352.0, 4.0));
+    // an end inside a bar rounds up to the bar's end, then one more bar
+    try testing.expectEqual(@as(f64, 364.0), arrangementSeconds(357.5, 4.0));
+}
+
+test "arrangementSeconds: slow tempos and long songs follow the music, the cap is one hour" {
+    try testing.expectEqual(@as(f64, 608.0), arrangementSeconds(600.5, 4.0)); // 600.5 s rounds up to 604, plus a bar is 608
+    try testing.expectEqual(max_arrangement_seconds, arrangementSeconds(1.0e6 * 0.5, 2.0));
+    try testing.expectEqual(max_arrangement_seconds, arrangementSeconds(3599.0, 2.0));
+}
+
+test "arrangementSeconds: a bad bar length does not break the floor or the cap" {
+    try testing.expectEqual(@as(f64, 180.0), arrangementSeconds(50.0, 0.0));
+    try testing.expectEqual(@as(f64, 180.0), arrangementSeconds(50.0, std.math.inf(f64)));
+    try testing.expectEqual(max_arrangement_seconds, arrangementSeconds(5000.0, 0.0));
+}

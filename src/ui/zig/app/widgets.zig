@@ -379,7 +379,7 @@ pub fn populate_midi_blocks() void {
         if (item == 0) continue;
         const color = track_color(track);
         if (color != null) raven.Rtimeline_set_item_color(app.timeline, item, color.*.color.r, color.*.color.g, color.*.color.b);
-        st.midi_blocks[@intCast(st.midi_block_count)] = .{ .track = track, .item = item, .timeline_track = timeline_track };
+        st.midi_blocks[@intCast(st.midi_block_count)] = .{ .track = track, .item = item, .timeline_track = timeline_track, .end_seconds = start + length };
         st.midi_block_count += 1;
         set_block_preview(track, item);
     }
@@ -413,9 +413,22 @@ pub fn refresh_midi_blocks() void {
         var length: f64 = 0.0;
         if (midi_track_span(st.midi_blocks[@intCast(i)].track, &start, &length) != 0) {
             raven.Rtimeline_set_item(app.timeline, st.midi_blocks[@intCast(i)].item, st.midi_blocks[@intCast(i)].timeline_track, start, length);
+            st.midi_blocks[@intCast(i)].end_seconds = start + length;
             set_block_preview(st.midi_blocks[@intCast(i)].track, st.midi_blocks[@intCast(i)].item);
         }
     }
+    update_arrangement_length();
+}
+
+/// Makes the timeline as long as the music needs: the end of the last clip or note rounded up to a whole bar, plus
+/// one bar, at least 180 s and at most an hour (arrangement_math.arrangementSeconds).
+pub fn update_arrangement_length() void {
+    if (app.timeline == raven.R_INVALID_ID) return;
+    var end: f64 = st.audio_end_seconds;
+    var i: c_int = 0;
+    while (i < st.midi_block_count) : (i += 1) end = @max(end, st.midi_blocks[@intCast(i)].end_seconds);
+    const bar_seconds = ruler_math.barStartSeconds(ruler_grid(), 2);
+    raven.Rtimeline_set_duration(app.timeline, arrangement_math.arrangementSeconds(end, bar_seconds));
 }
 
 const layout_math = @import("../layout_math.zig");
@@ -439,8 +452,9 @@ pub fn populate_timeline() void {
     app.clip_count = 0;
     app.selected_item = -1;
     raven.Rtimeline_clear(app.timeline);
-    raven.Rtimeline_set_duration(app.timeline, 180.0);
+    raven.Rtimeline_set_duration(app.timeline, arrangement_math.min_arrangement_seconds);
     raven.Rtimeline_set_view(app.timeline, 0.0, st.SERIDIAN_DEFAULT_VIEW_SECONDS);
+    st.audio_end_seconds = 0.0;
     app.visible_tracks = compute_visible_tracks();
     var track: c_int = 0;
     while (track < app.visible_tracks) : (track += 1) {
@@ -462,12 +476,14 @@ pub fn populate_timeline() void {
             const clip_name: [*c]const u8 = ext.track_get_clip_name(app.engine, track, clip_id);
             const item = raven.Rtimeline_add_clip(app.timeline, timeline_track, start, duration, if (clip_name != null and clip_name[0] != 0) clip_name else @as([*c]const u8, "Audio clip"));
             bind_clip(item, track, clip_id);
+            st.audio_end_seconds = @max(st.audio_end_seconds, start + duration);
             if (item != 0 and color != null) {
                 raven.Rtimeline_set_item_color(app.timeline, item, color.*.color.r, color.*.color.g, color.*.color.b);
             }
         }
     }
     populate_midi_blocks();
+    update_arrangement_length();
     raven.Rtimeline_set_snapping(app.timeline, raven.R_TRUE);
 
     var total_clips: c_int = 0;

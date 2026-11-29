@@ -351,6 +351,8 @@ pub fn write_state_snapshot() void {
         state.view.ruler_bar_seconds = ruler_math.barStartSeconds(grid, 2);
         state.view.beats_per_bar = @intCast(grid.beats_per_bar);
     }
+    if (app.timeline != raven.R_INVALID_ID) state.view.arrangement_seconds = raven.Rtimeline_get_duration(app.timeline);
+    state.view.preview_rebuilds = st.preview_rebuilds;
     var block: c_int = 0;
     while (block < st.midi_block_count) : (block += 1) {
         state.view.midi_clips += 1;

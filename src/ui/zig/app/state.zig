@@ -318,7 +318,13 @@ pub const MidiBlock = extern struct {
     track: c_int,
     item: c_int,
     timeline_track: c_int,
+    /// Where the block ends, in seconds; the timeline is as long as the music needs (arrangement_math.arrangementSeconds).
+    end_seconds: f64 = 0.0,
 };
+/// MIDI clip previews rebuilt so far; `state` reports it so a test can tell one edit rebuilt one clip.
+pub var preview_rebuilds: c_int = 0;
+/// End in seconds of the last audio clip, set when the timeline is populated.
+pub var audio_end_seconds: f64 = 0.0;
 pub var midi_blocks: [SERIDIAN_TRACK_COUNT]MidiBlock = std.mem.zeroes([SERIDIAN_TRACK_COUNT]MidiBlock);
 pub var midi_block_count: c_int = 0;
 

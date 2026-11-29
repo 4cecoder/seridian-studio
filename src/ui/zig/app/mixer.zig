@@ -9,6 +9,7 @@ const fns = @import("fns.zig");
 const palette = @import("../palette.zig");
 const ui_math = @import("../ui_math.zig");
 const piano_math = @import("../piano_math.zig");
+const arrangement_math = @import("../arrangement_math.zig");
 const ui_state = @import("../ui_state.zig");
 const window_input = @import("../window_input.zig");
 const layout_math = @import("../layout_math.zig");
@@ -42,7 +43,7 @@ pub fn build_arrangement() raven.Rid {
     );
     _ = raven.Rwidget_add_child(timeline_panel, app.empty_hint);
     app.timeline = raven.Rtimeline_create();
-    raven.Rtimeline_set_duration(app.timeline, 180.0);
+    raven.Rtimeline_set_duration(app.timeline, arrangement_math.min_arrangement_seconds);
     raven.Rtimeline_set_view(app.timeline, 0.0, st.SERIDIAN_DEFAULT_VIEW_SECONDS);
     fns.install_ruler();
     raven.Rtimeline_set_time_callback(app.timeline, &fns.on_timeline_time, null);

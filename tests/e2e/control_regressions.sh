@@ -6,7 +6,7 @@
 # kills only the pid it started.
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
-#   tests: symlinked_session_saves, compact_mixer, title_follows_session, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
+#   tests: arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
@@ -575,7 +575,25 @@ test_symlinked_session_saves() {
     "$CLI" clear 2 >/dev/null 2>&1
 }
 
-ALL="symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
+test_arrangement_follows_the_song() {
+    echo "== the arrangement is as long as the song needs, between 180 s and an hour (B43)"
+    local t got
+    for t in 1 2 3 4 5 6 7 8; do "$CLI" clear "$t" >/dev/null 2>&1; done
+    "$CLI" bpm 60 >/dev/null 2>&1
+    got="$(wait_field .view.arrangement.seconds 180)" && pass "an empty session is 180 s: $got" || fail "an empty session: $got"
+    "$CLI" note 3 60 700 1 >/dev/null 2>&1
+    # a note ends at 701 s, a 4/4 bar is 4 s at 60 bpm: 176 bars end at 704 s, one more bar is 708 s
+    got="$(wait_field .view.arrangement.seconds 708)" && pass "a note at beat 700 gives 708 s: $got" || fail "a note at beat 700: $got (wanted 708)"
+    "$CLI" bpm 120 >/dev/null 2>&1
+    # 120 bpm: the note ends at 350.5 s, a bar is 2 s: 176 bars is 352 s, plus one bar is 354 s
+    got="$(wait_field .view.arrangement.seconds 354)" && pass "doubling the tempo gives 354 s: $got" || fail "at 120 bpm: $got (wanted 354)"
+    "$CLI" clear 3 >/dev/null 2>&1; "$CLI" note 3 60 1000000 1 >/dev/null 2>&1
+    got="$(wait_field .view.arrangement.seconds 3600)" && pass "a note at beat 1000000 is capped at 3600 s: $got" || fail "far note: $got (wanted 3600)"
+    "$CLI" clear 3 >/dev/null 2>&1
+    got="$(wait_field .view.arrangement.seconds 180)" && pass "clearing it returns to 180 s: $got" || fail "after clear: $got"
+}
+
+ALL="arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"
