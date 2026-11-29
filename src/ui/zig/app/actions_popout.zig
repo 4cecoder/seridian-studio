@@ -39,7 +39,7 @@ pub fn run_action_for(action: ext.SeridianAction, from_popout: c_int) void {
             const is_undo: c_int = @intFromBool(action == ext.SERIDIAN_ACTION_UNDO);
             st.piano_undo_restore_failed = 0;
             const done: c_int = if (is_undo != 0) ext.undo_undo() else ext.undo_redo();
-            fns.piano_roll_reload();
+            fns.piano_roll_reload_all();
             if (done == 0) {
                 fns.set_status(if (is_undo != 0) "Nothing to undo" else "Nothing to redo");
             } else if (st.piano_undo_restore_failed != 0) {

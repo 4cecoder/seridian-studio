@@ -231,7 +231,7 @@ pub fn on_new_project(button: raven.Rid, user_data: ?*anyopaque) callconv(.c) vo
         var track: c_int = 0;
         while (track < st.SERIDIAN_TRACK_COUNT) : (track += 1) ext.midi_clip_clear(track);
         fns.piano_undo_reset();
-        fns.piano_roll_reload();
+        fns.piano_roll_reload_all();
         fns.populate_timeline();
         rebuild_fx_slots();
         update_project_title();
@@ -471,7 +471,7 @@ pub fn refresh_after_load() void {
     const bpm: f32 = ext.project_get_bpm();
     ext.audio_engine_set_tempo(app.engine, bpm);
     fns.piano_undo_reset();
-    fns.piano_roll_reload();
+    fns.piano_roll_reload_all();
     fns.populate_timeline();
     fns.track_names_refresh();
     rebuild_fx_slots();

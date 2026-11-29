@@ -6,7 +6,7 @@
 # kills only the pid it started.
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
-#   tests: arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
+#   tests: note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
@@ -593,7 +593,28 @@ test_arrangement_follows_the_song() {
     got="$(wait_field .view.arrangement.seconds 180)" && pass "clearing it returns to 180 s: $got" || fail "after clear: $got"
 }
 
-ALL="arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
+test_note_edit_rebuilds_one_clip() {
+    echo "== a note edit redraws the clip of its track only (B38)"
+    local t before after
+    for t in 1 2 3 4 5 6 7 8; do "$CLI" clear "$t" >/dev/null 2>&1; done
+    for t in 2 4 6 7; do "$CLI" note "$t" 60 0 1 >/dev/null 2>&1; done
+    before="$(state_field .view.arrangement.preview_rebuilds)"
+    "$CLI" note 4 62 1 1 >/dev/null 2>&1
+    after="$(state_field .view.arrangement.preview_rebuilds)"
+    [ "$((after - before))" = "1" ] && pass "one note on a track with 4 clips on the timeline redrew $((after - before)) clip" || fail "one note redrew $((after - before)) clips, wanted 1"
+    before="$after"
+    "$CLI" note 7 62 1 1 >/dev/null 2>&1; "$CLI" note 7 64 2 1 >/dev/null 2>&1
+    after="$(state_field .view.arrangement.preview_rebuilds)"
+    [ "$((after - before))" = "2" ] && pass "two notes redrew 2 clips" || fail "two notes redrew $((after - before)) clips, wanted 2"
+    before="$after"
+    "$CLI" bpm 90 >/dev/null 2>&1
+    after="$(state_field .view.arrangement.preview_rebuilds)"
+    [ "$((after - before))" = "4" ] || [ "$((after - before))" = "0" ] && pass "a tempo change redraws every clip or none ($((after - before)))" || fail "a tempo change redrew $((after - before)) clips"
+    for t in 2 4 6 7; do "$CLI" clear "$t" >/dev/null 2>&1; done
+    "$CLI" bpm 120 >/dev/null 2>&1
+}
+
+ALL="note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"

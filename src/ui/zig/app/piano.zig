@@ -83,7 +83,16 @@ pub fn piano_roll_reload() void {
     piano_roll_fill(app.piano_roll);
     piano_roll_fill(app.popout_roll);
     popout_refresh_title();
-    fns.refresh_midi_blocks();
+    fns.refresh_midi_blocks(app.piano_track);
+}
+
+/// Like `piano_roll_reload`, for a change that can touch the notes of any track (undo, redo, a new or opened session):
+/// every MIDI clip of the arrangement is redrawn.
+pub fn piano_roll_reload_all() void {
+    piano_roll_fill(app.piano_roll);
+    piano_roll_fill(app.popout_roll);
+    popout_refresh_title();
+    fns.refresh_midi_blocks(null);
 }
 
 /// Moves the playhead line of both piano rolls to the engine position (beats = seconds * bpm / 60). Hidden when stopped;
@@ -108,7 +117,7 @@ pub fn piano_roll_reload_other(source: ?*const anyopaque) void {
     } else if (source == @as(?*const anyopaque, &app.popout_roll)) {
         piano_roll_fill(app.piano_roll);
     }
-    fns.refresh_midi_blocks();
+    fns.refresh_midi_blocks(app.piano_track);
 }
 
 /// Engine id of the note matching pitch, start and length, or 0 when none matches.

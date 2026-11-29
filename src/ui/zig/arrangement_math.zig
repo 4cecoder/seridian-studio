@@ -225,3 +225,67 @@ test "arrangementSeconds: a bad bar length does not break the floor or the cap" 
     try testing.expectEqual(@as(f64, 180.0), arrangementSeconds(50.0, std.math.inf(f64)));
     try testing.expectEqual(max_arrangement_seconds, arrangementSeconds(5000.0, 0.0));
 }
+
+/// Where a MIDI clip sits on the timeline, in seconds.
+pub const Span = struct {
+    start: f64,
+    length: f64,
+};
+
+/// The shortest MIDI clip drawn, in seconds, so a clip of one tiny note is still a block you can see.
+pub const min_clip_seconds: f64 = 0.05;
+
+/// The span of the notes in `extent` at `bpm`, from the same walk that built the extent (the old code read every note
+/// once for the span and again for the preview, B38). Null when there are no notes or the tempo is unusable.
+pub fn spanSeconds(extent: Extent, bpm: f64) ?Span {
+    if (extent.count == 0 or !(std.math.isFinite(bpm) and bpm > 0.0)) return null;
+    const seconds_per_beat = 60.0 / bpm;
+    return .{
+        .start = extent.first * seconds_per_beat,
+        .length = @max((extent.last - extent.first) * seconds_per_beat, min_clip_seconds),
+    };
+}
+
+/// True when the preview of the MIDI clip of `block_track` must be rebuilt after an edit of `dirty_track`; a null
+/// `dirty_track` means anything may have changed (open, tempo), so every clip is rebuilt.
+pub fn rebuildsBlock(block_track: c_int, dirty_track: ?c_int) bool {
+    const dirty = dirty_track orelse return true;
+    return block_track == dirty;
+}
+
+test "spanSeconds: beats become seconds at the tempo, the clip is never thinner than min_clip_seconds" {
+    var e = Extent{};
+    e.add(.{ .start = 2.0, .length = 1.0, .pitch = 60 });
+    e.add(.{ .start = 6.0, .length = 2.0, .pitch = 64 });
+    const span = spanSeconds(e, 120.0).?;
+    try testing.expectApproxEqAbs(@as(f64, 1.0), span.start, 1e-9); // beat 2 at 120 bpm
+    try testing.expectApproxEqAbs(@as(f64, 3.0), span.length, 1e-9); // beats 2 to 8
+    var tiny = Extent{};
+    tiny.add(.{ .start = 0.0, .length = 0.001, .pitch = 60 });
+    try testing.expectEqual(min_clip_seconds, spanSeconds(tiny, 120.0).?.length);
+}
+
+test "spanSeconds: no notes or an unusable tempo give no span" {
+    try testing.expect(spanSeconds(Extent{}, 120.0) == null);
+    var e = Extent{};
+    e.add(.{ .start = 0.0, .length = 1.0, .pitch = 60 });
+    try testing.expect(spanSeconds(e, 0.0) == null);
+    try testing.expect(spanSeconds(e, std.math.nan(f64)) == null);
+}
+
+test "rebuildsBlock: an edit rebuilds the clip of its track only, an unknown change rebuilds all" {
+    var rebuilt: usize = 0;
+    var track: c_int = 0;
+    while (track < 8) : (track += 1) {
+        if (rebuildsBlock(track, 5)) rebuilt += 1;
+    }
+    try testing.expectEqual(@as(usize, 1), rebuilt);
+    try testing.expect(rebuildsBlock(5, 5));
+    try testing.expect(!rebuildsBlock(4, 5));
+    rebuilt = 0;
+    track = 0;
+    while (track < 8) : (track += 1) {
+        if (rebuildsBlock(track, null)) rebuilt += 1;
+    }
+    try testing.expectEqual(@as(usize, 8), rebuilt);
+}

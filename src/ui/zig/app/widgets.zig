@@ -296,35 +296,6 @@ pub fn fx_alloc(track: c_int, slot: c_int, param: c_int) [*c]st.FxBinding {
     return binding;
 }
 
-/// Time span in seconds of the notes on `track`; returns 0 when the track holds none.
-pub fn midi_track_span(track: c_int, start_seconds: [*c]f64, length_seconds: [*c]f64) c_int {
-    const count = ext.midi_clip_get_note_count(track);
-    if (count <= 0) return 0;
-    const bpm: f64 = ext.audio_engine_get_tempo(app.engine);
-    if (!(bpm > 0.0)) return 0;
-    var first: f64 = 0.0;
-    var last: f64 = 0.0;
-    var seen: c_int = 0;
-    var index: c_int = 0;
-    while (index < count) : (index += 1) {
-        var id: u32 = 0;
-        var start: f64 = 0.0;
-        var duration: f64 = 0.0;
-        var pitch: u8 = 0;
-        var velocity: u8 = 0;
-        var selected: c_int = 0;
-        if (ext.midi_clip_get_note(track, index, &id, &start, &duration, &pitch, &velocity, &selected) != 1) continue;
-        if (seen == 0 or start < first) first = start;
-        if (seen == 0 or start + duration > last) last = start + duration;
-        seen = 1;
-    }
-    if (seen == 0) return 0;
-    start_seconds.* = first * 60.0 / bpm;
-    length_seconds.* = (last - first) * 60.0 / bpm;
-    if (length_seconds.* < 0.05) length_seconds.* = 0.05;
-    return 1;
-}
-
 var preview_rects: [arrangement_math.max_preview_notes]arrangement_math.PreviewNote = undefined;
 
 fn read_note(track: c_int, index: c_int) ?arrangement_math.Note {
@@ -338,64 +309,78 @@ fn read_note(track: c_int, index: c_int) ?arrangement_math.Note {
     return .{ .start = start, .length = duration, .pitch = pitch };
 }
 
-/// Draws the mini piano roll (min pitch to max pitch) of `track`'s notes inside its MIDI clip `item`. Two passes over
-/// the engine's notes: the extent of all of them, then the evenly thinned rectangles.
-pub fn set_block_preview(track: c_int, item: c_int) void {
+/// The extent of every note on `track`, from one walk over the engine's notes.
+fn track_extent(track: c_int) arrangement_math.Extent {
     const count = ext.midi_clip_get_note_count(track);
     var extent = arrangement_math.Extent{};
     var index: c_int = 0;
     while (index < count) : (index += 1) {
         if (read_note(track, index)) |note| extent.add(note);
     }
+    return extent;
+}
+
+/// Draws the mini piano roll (min pitch to max pitch) of `track`'s notes inside its MIDI clip `item`, from the
+/// `extent` the caller already walked: only the evenly thinned (at most 512) notes are read again.
+fn set_block_preview_from(track: c_int, item: c_int, extent: arrangement_math.Extent) void {
     const room = @min(extent.count, preview_rects.len);
     var used: usize = 0;
-    if (room > 0) {
-        var slot: usize = 0;
-        while (slot < room) : (slot += 1) {
-            const wanted: c_int = @intCast(arrangement_math.thinnedIndex(slot, extent.count, room));
-            if (read_note(track, wanted)) |note| {
-                preview_rects[used] = extent.rect(note);
-                used += 1;
-            }
+    var slot: usize = 0;
+    while (slot < room) : (slot += 1) {
+        const wanted: c_int = @intCast(arrangement_math.thinnedIndex(slot, extent.count, room));
+        if (read_note(track, wanted)) |note| {
+            preview_rects[used] = extent.rect(note);
+            used += 1;
         }
     }
     raven.Rtimeline_set_item_notes(app.timeline, item, @ptrCast(&preview_rects), @intCast(used));
+    st.preview_rebuilds += 1;
+}
+
+/// Draws the mini piano roll of `track`'s notes inside its MIDI clip `item` (walks the track's notes once).
+pub fn set_block_preview(track: c_int, item: c_int) void {
+    set_block_preview_from(track, item, track_extent(track));
+}
+
+/// The span in seconds of the notes of `track` at the current tempo; null when it holds none.
+fn track_span(extent: arrangement_math.Extent) ?arrangement_math.Span {
+    return arrangement_math.spanSeconds(extent, ext.audio_engine_get_tempo(app.engine));
 }
 
 pub fn populate_midi_blocks() void {
     st.midi_block_count = 0;
     var track: c_int = 0;
     while (track < st.SERIDIAN_TRACK_COUNT) : (track += 1) {
-        var start: f64 = 0.0;
-        var length: f64 = 0.0;
-        if (midi_track_span(track, &start, &length) == 0) continue;
+        if (ext.midi_clip_get_note_count(track) <= 0) continue;
+        const extent = track_extent(track);
+        const span = track_span(extent) orelse continue;
         var fallback_name: [16]u8 = undefined;
         const name = track_display_name(track, &fallback_name, fallback_name.len);
         // The timeline names its tracks by ids it hands out (they do not start at 0, and keep growing after a
         // clear), so the lane of engine track `track` is asked for by position.
         const timeline_track = raven.Rtimeline_get_track(app.timeline, track);
         if (timeline_track == 0) continue;
-        const item = raven.Rtimeline_add_clip(app.timeline, timeline_track, start, length, name);
+        const item = raven.Rtimeline_add_clip(app.timeline, timeline_track, span.start, span.length, name);
         if (item == 0) continue;
         const color = track_color(track);
         if (color != null) raven.Rtimeline_set_item_color(app.timeline, item, color.*.color.r, color.*.color.g, color.*.color.b);
-        st.midi_blocks[@intCast(st.midi_block_count)] = .{ .track = track, .item = item, .timeline_track = timeline_track, .end_seconds = start + length };
+        st.midi_blocks[@intCast(st.midi_block_count)] = .{ .track = track, .item = item, .timeline_track = timeline_track, .end_seconds = span.start + span.length };
         st.midi_block_count += 1;
-        set_block_preview(track, item);
+        set_block_preview_from(track, item, extent);
     }
 }
 
-/// Keeps the MIDI blocks in step with the notes. Moves existing blocks in place; rebuilds the timeline (keeping the
-/// view) only when a track gained its first note or lost its last one.
-pub fn refresh_midi_blocks() void {
+/// Keeps the MIDI blocks in step with the notes. `dirty_track` is the track that was edited: only its block is
+/// walked and redrawn (the cost of an edit no longer grows with the notes of the other tracks); null means any
+/// track may have changed (open, tempo) and every block is redrawn. Rebuilds the timeline (keeping the view) only
+/// when a track gained its first note or lost its last one.
+pub fn refresh_midi_blocks(dirty_track: ?c_int) void {
     if (app.timeline == raven.R_INVALID_ID) return;
     var wanted: c_int = 0;
     var same: c_int = 1;
     var track: c_int = 0;
     while (track < st.SERIDIAN_TRACK_COUNT) : (track += 1) {
-        var start: f64 = 0.0;
-        var length: f64 = 0.0;
-        if (midi_track_span(track, &start, &length) == 0) continue;
+        if (ext.midi_clip_get_note_count(track) <= 0) continue;
         if (wanted >= st.midi_block_count or st.midi_blocks[@intCast(wanted)].track != track) same = 0;
         wanted += 1;
     }
@@ -409,12 +394,13 @@ pub fn refresh_midi_blocks() void {
     }
     var i: c_int = 0;
     while (i < st.midi_block_count) : (i += 1) {
-        var start: f64 = 0.0;
-        var length: f64 = 0.0;
-        if (midi_track_span(st.midi_blocks[@intCast(i)].track, &start, &length) != 0) {
-            raven.Rtimeline_set_item(app.timeline, st.midi_blocks[@intCast(i)].item, st.midi_blocks[@intCast(i)].timeline_track, start, length);
-            st.midi_blocks[@intCast(i)].end_seconds = start + length;
-            set_block_preview(st.midi_blocks[@intCast(i)].track, st.midi_blocks[@intCast(i)].item);
+        const block = &st.midi_blocks[@intCast(i)];
+        if (!arrangement_math.rebuildsBlock(block.track, dirty_track)) continue;
+        const extent = track_extent(block.track);
+        if (track_span(extent)) |span| {
+            raven.Rtimeline_set_item(app.timeline, block.item, block.timeline_track, span.start, span.length);
+            block.end_seconds = span.start + span.length;
+            set_block_preview_from(block.track, block.item, extent);
         }
     }
     update_arrangement_length();
@@ -567,7 +553,7 @@ pub fn on_bpm_changed(input: raven.Rid, bpm: f64, user_data: ?*anyopaque) callco
     ext.audio_engine_set_tempo(app.engine, @floatCast(bpm));
     ext.project_set_bpm(@floatCast(bpm));
     // MIDI clips are placed from beats, the ruler is counted from the tempo: both follow it.
-    refresh_midi_blocks();
+    refresh_midi_blocks(null);
     redraw_ruler();
     update_position(raven.Rtimeline_get_time(app.timeline));
     set_status("Tempo updated");
