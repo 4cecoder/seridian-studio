@@ -49,7 +49,27 @@ pub fn clipLatch(latched: bool, sample: f32) bool {
     return latched or @abs(sample) > 1.0;
 }
 
+/// The bottom of the mixer meters, in dB. A quiet instrument sits well above it.
+pub const display_floor_db: f32 = -48.0;
+
+/// Linear peak to the 0..1 fill of a mixer meter: dB between display_floor_db and 0 dBFS, so a peak of
+/// 0.891 (-1 dB) reads near the top and a quiet note (0.05, -26 dB) still shows a bar (B45).
+pub fn displayLevel(linear: f32) f32 {
+    return dbToNormalized(linearToDb(linear), display_floor_db, 0.0);
+}
+
 const eps = 1e-4;
+
+test "displayLevel puts known peaks on the meter (B45)" {
+    try testing.expectApproxEqAbs(@as(f32, 0.979), displayLevel(0.891), 0.002); // -1 dB, near the top
+    try testing.expectEqual(@as(f32, 1.0), displayLevel(1.0));
+    try testing.expectEqual(@as(f32, 1.0), displayLevel(1.5)); // over full scale clamps
+    try testing.expectApproxEqAbs(@as(f32, 0.5), displayLevel(0.0631), 0.002); // -24 dB, the middle
+    try testing.expect(displayLevel(0.05) > 0.4); // a quiet note is visible
+    try testing.expectEqual(@as(f32, 0.0), displayLevel(0.0));
+    try testing.expectEqual(@as(f32, 0.0), displayLevel(std.math.nan(f32)));
+    try testing.expectEqual(@as(f32, 0.0), displayLevel(0.001)); // -60 dB, below the floor
+}
 
 test "linearToDb reference points" {
     try testing.expectApproxEqAbs(@as(f32, 0.0), linearToDb(1.0), eps);

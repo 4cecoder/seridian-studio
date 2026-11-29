@@ -191,6 +191,17 @@ export fn audio_engine_get_track_meter(engine: ?*anyopaque, track: c_int) callco
         0.0;
 }
 
+/// Loudest block peak of a track since the previous call (resets it); what the UI meters show.
+export fn audio_engine_take_track_peak(engine: ?*anyopaque, track: c_int) callconv(.c) f32 {
+    if (track < 0) return 0.0;
+    return if (castEngine(engine)) |eng| eng.takeTrackMeterPeak(@intCast(track)) else 0.0;
+}
+
+/// Loudest master block peak since the previous call (resets it).
+export fn audio_engine_take_master_peak(engine: ?*anyopaque) callconv(.c) f32 {
+    return if (castEngine(engine)) |eng| eng.takeMasterMeterPeak() else 0.0;
+}
+
 export fn audio_engine_get_master_meter_left(engine: ?*anyopaque) callconv(.c) f32 {
     return if (castEngineConst(engine)) |eng|
         eng.getMasterMeterLeft()

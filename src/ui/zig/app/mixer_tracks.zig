@@ -10,6 +10,7 @@ const palette = @import("../palette.zig");
 const ui_math = @import("../ui_math.zig");
 const piano_math = @import("../piano_math.zig");
 const ui_state = @import("../ui_state.zig");
+const meter_math = @import("../meter_math.zig");
 const ruler_math = @import("../ruler_math.zig");
 const window_input = @import("../window_input.zig");
 
@@ -323,6 +324,8 @@ pub fn write_state_snapshot() void {
         const reverb_wet = ext.audio_engine_get_track_reverb_wet(app.engine, track);
         out.reverb = if (reverb_wet >= 0.0) 1 else 0;
         out.reverb_wet = if (reverb_wet >= 0.0) reverb_wet else 0.0;
+        out.meter_level = st.meter_views[@intCast(track)].level;
+        out.meter_peak = st.meter_views[@intCast(track)].peak;
         if (app.mixers[st.MIXER_VIEW_DOCK].pan_knobs[@intCast(track)] != raven.R_INVALID_ID) {
             var knob_x: f32 = 0.0;
             var knob_y: f32 = 0.0;
@@ -338,6 +341,8 @@ pub fn write_state_snapshot() void {
         }
     }
 
+    state.master_meter_level = st.meter_views[st.SERIDIAN_TRACK_COUNT].level;
+    state.master_meter_peak = st.meter_views[st.SERIDIAN_TRACK_COUNT].peak;
     state.view.mixer_shown = if (app.mixer_hidden == 0) 1 else 0;
     state.view.mixer_compact = if (app.mixer_compact != 0) 1 else 0;
     state.view.mixer_mode = @backingInt(fns.mixer_wanted_mode());
@@ -373,7 +378,8 @@ pub fn meter_view_update(view_index: c_int, widget: raven.Rid, level: f32) void 
     var level_ = level;
     if (!libc.isfinite(level_)) level_ = 0.0;
     const meter: *st.MeterView = &st.meter_views[@intCast(view_index)];
-    meter.level = libc.fminf(libc.fmaxf(level_, 0.0), 1.0);
+    // The engine reports a linear peak; the bar shows it in dB so a quiet signal still moves it (B45).
+    meter.level = meter_math.displayLevel(level_);
     if (meter.level >= meter.peak) {
         meter.peak = meter.level;
         meter.peak_age = 0;
@@ -389,13 +395,11 @@ pub fn meter_view_update(view_index: c_int, widget: raven.Rid, level: f32) void 
 pub fn update_track_meters() void {
     var i: c_int = 0;
     while (i < st.SERIDIAN_TRACK_COUNT) : (i += 1) {
-        meter_view_update(i, app.mixers[st.MIXER_VIEW_DOCK].track_meters[@intCast(i)], ext.audio_engine_get_track_meter(app.engine, i));
+        meter_view_update(i, app.mixers[st.MIXER_VIEW_DOCK].track_meters[@intCast(i)], ext.audio_engine_take_track_peak(app.engine, i));
         const popout_meter: raven.Rid = app.mixers[st.MIXER_VIEW_POPOUT].track_meters[@intCast(i)];
         if (popout_meter != raven.R_INVALID_ID) raven.Rwidget_invalidate(popout_meter);
     }
-    const left = ext.audio_engine_get_master_meter_left(app.engine);
-    const right = ext.audio_engine_get_master_meter_right(app.engine);
-    meter_view_update(st.SERIDIAN_TRACK_COUNT, app.mixers[st.MIXER_VIEW_DOCK].master_meter, libc.fmaxf(left, right));
+    meter_view_update(st.SERIDIAN_TRACK_COUNT, app.mixers[st.MIXER_VIEW_DOCK].master_meter, ext.audio_engine_take_master_peak(app.engine));
     const popout_master: raven.Rid = app.mixers[st.MIXER_VIEW_POPOUT].master_meter;
     if (popout_master != raven.R_INVALID_ID) raven.Rwidget_invalidate(popout_master);
 }

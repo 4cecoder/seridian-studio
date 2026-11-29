@@ -162,6 +162,10 @@ pub const AudioEngine = struct {
     track_meters: [TRACK_COUNT]std.atomic.Value(f32) = initAtomicArray(f32, TRACK_COUNT, 0.0),
     master_meter_left: std.atomic.Value(f32) = std.atomic.Value(f32).init(0.0),
     master_meter_right: std.atomic.Value(f32) = std.atomic.Value(f32).init(0.0),
+    /// Loudest block peak since the UI last took it (B45): the meters above hold only the last
+    /// block, so a short transient between two UI frames never reached the screen.
+    track_peak_taken: [TRACK_COUNT]std.atomic.Value(f32) = initAtomicArray(f32, TRACK_COUNT, 0.0),
+    master_peak_taken: std.atomic.Value(f32) = std.atomic.Value(f32).init(0.0),
 
     // Mute/Solo/Arm state
     track_muted: [TRACK_COUNT]std.atomic.Value(bool) = initAtomicArray(bool, TRACK_COUNT, false),
@@ -668,6 +672,14 @@ pub const AudioEngine = struct {
         }
         self.master_meter_left.store(master_peak_left, .monotonic);
         self.master_meter_right.store(master_peak_right, .monotonic);
+        for (0..TRACK_COUNT) |i| raiseTo(&self.track_peak_taken[i], track_peak_levels[i]);
+        raiseTo(&self.master_peak_taken, @max(master_peak_left, master_peak_right));
+    }
+
+    /// Raises `slot` to `value` when it is larger. The audio thread is the only writer; a take
+    /// racing in between at worst keeps one block's older peak for one more UI frame.
+    fn raiseTo(slot: *std.atomic.Value(f32), value: f32) void {
+        if (value > slot.load(.monotonic)) slot.store(value, .monotonic);
     }
 
     /// Runs a track's effects chain. While the track's reverb wet lane is automated, the chain
@@ -1104,6 +1116,17 @@ pub const AudioEngine = struct {
     pub fn getTrackMeter(self: *const AudioEngine, track: usize) f32 {
         if (track >= TRACK_COUNT) return 0.0;
         return self.track_meters[track].load(.monotonic);
+    }
+
+    /// The loudest block peak of a track since the last call, then resets it (UI thread).
+    pub fn takeTrackMeterPeak(self: *AudioEngine, track: usize) f32 {
+        if (track >= TRACK_COUNT) return 0.0;
+        return self.track_peak_taken[track].swap(0.0, .monotonic);
+    }
+
+    /// The loudest master block peak (both channels) since the last call, then resets it (UI thread).
+    pub fn takeMasterMeterPeak(self: *AudioEngine) f32 {
+        return self.master_peak_taken.swap(0.0, .monotonic);
     }
 
     pub fn getMasterMeterLeft(self: *const AudioEngine) f32 {
@@ -1823,6 +1846,21 @@ fn levelAtBeat(engine: *AudioEngine, beat: f64) f32 {
     engine.process(&output);
     engine.playing.store(false, .monotonic);
     return output[0];
+}
+
+test "AudioEngine - taken meter peaks keep the loudest block since the last take (B45)" {
+    const testing = std.testing;
+    var engine = try initAutomationEngine(testing.allocator);
+    defer engine.deinit();
+    _ = levelAtBeat(&engine, 2.0); // a loud block (the clip is a constant, track gain 0.5)
+    var output: [128]f32 = @splat(0.0);
+    engine.process(&output); // a block with the transport stopped
+    try testing.expectApproxEqAbs(@as(f32, 0.5), engine.takeTrackMeterPeak(0), 0.01);
+    try testing.expectApproxEqAbs(@as(f32, 0.5), engine.takeMasterMeterPeak(), 0.01);
+    // Taking resets: nothing happened since.
+    try testing.expectEqual(@as(f32, 0.0), engine.takeTrackMeterPeak(0));
+    try testing.expectEqual(@as(f32, 0.0), engine.takeMasterMeterPeak());
+    try testing.expectEqual(@as(f32, 0.0), engine.takeTrackMeterPeak(AudioEngine.TRACK_COUNT));
 }
 
 test "AudioEngine - gain automation fades 0 to 1 over 4 beats" {

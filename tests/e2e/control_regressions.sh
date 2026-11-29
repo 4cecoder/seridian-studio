@@ -721,7 +721,32 @@ test_view_is_saved() {
     "$CLI" clear 2 >/dev/null 2>&1
 }
 
-ALL="mixer_modes view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
+test_meters_move_in_playback() {
+    echo "== the track and master meters show the signal while it plays (B45)"
+    local t i peak track_peak master_peak
+    for t in 1 2 3 4 5 6 7 8; do "$CLI" clear "$t" >/dev/null 2>&1; done
+    "$CLI" bpm 120 >/dev/null 2>&1
+    "$CLI" set 1 instrument ModelPiano >/dev/null 2>&1
+    for i in 0 1 2 3 4 5; do "$CLI" note 1 $((60 + i)) $((i * 2)) 2 100 >/dev/null 2>&1; done
+    [ "$(state_field '.tracks[0].meter.peak')" = "0" ] || [ "$(state_field '.tracks[0].meter.peak')" = "0.0000" ] && pass "stopped: the track meter is empty" || fail "stopped meter $(state_field '.tracks[0].meter')"
+    "$CLI" play >/dev/null 2>&1
+    track_peak=0; master_peak=0
+    for i in $(seq 1 40); do
+        sleep 0.1
+        "$CLI" state >/dev/null 2>&1
+        peak="$(jq -r '.tracks[0].meter.peak' "$STATE" 2>/dev/null)"
+        track_peak="$(awk -v a="$track_peak" -v b="${peak:-0}" 'BEGIN { print (b + 0 > a + 0) ? b : a }')"
+        peak="$(jq -r '.master_meter.peak' "$STATE" 2>/dev/null)"
+        master_peak="$(awk -v a="$master_peak" -v b="${peak:-0}" 'BEGIN { print (b + 0 > a + 0) ? b : a }')"
+    done
+    "$CLI" stop >/dev/null 2>&1
+    awk -v v="$track_peak" 'BEGIN { exit !(v > 0.5) }' && pass "track 1 meter peak $track_peak > 0.5 while playing" || fail "track 1 meter peak $track_peak"
+    awk -v v="$master_peak" 'BEGIN { exit !(v > 0.5) }' && pass "master meter peak $master_peak > 0.5 while playing" || fail "master meter peak $master_peak"
+    [ "$(state_field '.tracks[7].meter.peak')" = "0.0000" ] && pass "an empty track's meter stays at zero" || fail "empty track meter $(state_field '.tracks[7].meter')"
+    for t in 1 2 3 4 5 6 7 8; do "$CLI" clear "$t" >/dev/null 2>&1; done
+}
+
+ALL="meters_move_in_playback mixer_modes view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"

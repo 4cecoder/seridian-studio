@@ -40,6 +40,9 @@ pub const UiTrackState = extern struct {
     /// 1 when the track has a reverb; `reverb_wet` is its wet amount 0..1 (0 without a reverb).
     reverb: c_int,
     reverb_wet: f32,
+    /// What the track's level meter shows, linear 0..1: the level now and the held peak.
+    meter_level: f32,
+    meter_peak: f32,
 };
 
 /// One note of the piano roll track, as stored in the engine clip.
@@ -107,6 +110,9 @@ pub const UiState = extern struct {
     piano_notes: [UI_STATE_MAX_NOTES]UiNoteState,
     audio: UiAudioState,
     view: UiView,
+    /// The master meter, as `meter_level` and `meter_peak` of a track.
+    master_meter_level: f32,
+    master_meter_peak: f32,
 };
 
 /// Appends into a caller-owned buffer; `overflow` latches once anything did not fit.
@@ -178,6 +184,7 @@ fn cursor_put_track(cursor: *Cursor, track: *const UiTrackState, index: c_int) v
     cursor_put(cursor, ",\"instrument\":");
     cursor_put_json_string(cursor, &track.instrument);
     cursor_printf(cursor, ",\"reverb\":{\"present\":%s,\"wet\":%.3f}", .{ yes_no(track.reverb), @as(f64, track.reverb_wet) });
+    cursor_printf(cursor, ",\"meter\":{\"level\":%.4f,\"peak\":%.4f}", .{ @as(f64, track.meter_level), @as(f64, track.meter_peak) });
     cursor_put(cursor, "}");
 }
 
@@ -202,7 +209,8 @@ pub export fn ui_state_format(state: ?*const UiState, buffer: [*c]u8, buffer_siz
         if (i > 0) cursor_put(&cursor, ",");
         cursor_put_track(&cursor, &s.tracks[@intCast(i)], i);
     }
-    cursor_printf(&cursor, "],\"piano_roll\":{\"track\":%d,\"note_count\":%d,\"notes\":[", .{ s.piano_track, s.piano_note_count });
+    cursor_printf(&cursor, "],\"master_meter\":{\"level\":%.4f,\"peak\":%.4f}", .{ @as(f64, s.master_meter_level), @as(f64, s.master_meter_peak) });
+    cursor_printf(&cursor, ",\"piano_roll\":{\"track\":%d,\"note_count\":%d,\"notes\":[", .{ s.piano_track, s.piano_note_count });
     const note_total: c_int = if (s.piano_note_count < 0) 0 else s.piano_note_count;
     const note_written: c_int = if (note_total > UI_STATE_MAX_NOTES) UI_STATE_MAX_NOTES else note_total;
     i = 0;

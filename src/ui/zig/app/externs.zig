@@ -35,6 +35,8 @@ pub extern fn audio_engine_get_track_mute(engine: ?*anyopaque, track: c_int) c_i
 pub extern fn audio_engine_set_track_solo(engine: ?*anyopaque, track: c_int, soloed: c_int) void;
 pub extern fn audio_engine_get_track_solo(engine: ?*anyopaque, track: c_int) c_int;
 pub extern fn audio_engine_get_track_meter(engine: ?*anyopaque, track: c_int) f32;
+pub extern fn audio_engine_take_track_peak(engine: ?*anyopaque, track: c_int) f32;
+pub extern fn audio_engine_take_master_peak(engine: ?*anyopaque) f32;
 pub extern fn audio_engine_get_master_meter_left(engine: ?*anyopaque) f32;
 pub extern fn audio_engine_get_master_meter_right(engine: ?*anyopaque) f32;
 
