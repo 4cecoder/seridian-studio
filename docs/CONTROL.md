@@ -164,8 +164,14 @@ for `auto` and `eq`.
 | `view mixer` | `ok mixer shown`. Shows the docked mixer under the arrangement. |
 | `view arrange` | `ok mixer hidden`. Hides it: the arrangement takes the room. |
 | `view toggle` | Flips it; the reply says which way it went. |
-| `view compact` | `ok mixer compact`. The mixer strips and the arrangement lanes of the empty tracks at the end are hidden. A track is empty when it has no clips, no notes, no instrument and is not armed; the track the piano roll shows stays, and at least one track is always shown. Empty tracks between used ones stay. |
-| `view full` | `ok mixer full`. Every track is shown again (the default). |
+| `view compact` | `ok mixer compact (mixer shown)`, or `(mixer hidden)`, or `(mixer is in its own window)`: it also says whether the mixer is on screen, because compact only changes the strips. The mixer strips and the arrangement lanes of the empty tracks at the end are hidden. A track is empty when it has no clips, no notes, no instrument and is not armed; the track the piano roll shows stays, and at least one track is always shown. Empty tracks between used ones stay. |
+| `view full` | `ok mixer full (mixer shown)`, with the same three endings. Every track is shown again (the default). |
+
+While the Mixer window is popped out, `view mixer`, `view arrange` and `view toggle` reply `ok mixer is in its own window`:
+the choice is kept and applies when the window docks again, but nothing changes on screen now, and the reply says so.
+
+In a compact mixer, `clear N` on the track the piano roll shows moves the piano roll to the last track that still holds
+something (track 1 when none does), so the strips and lanes shrink again; a full mixer leaves the selection on N.
 
 Compact only hides what is shown: the session still has 8 tracks, `state` still lists 8 and `save` still writes 8. A
 note, an instrument or a clip on a hidden track shows it again. The header of the mixer has a Compact / Full button.
@@ -173,10 +179,18 @@ note, an instrument or a clip on a hidden track shows it again. The header of th
 The same switch is Ctrl+M (Cmd+M on macOS) in the window, listed in the help under View. While the Mixer window is
 popped out (Ctrl+Shift+M) the docked mixer is collapsed anyway; the choice is kept and applies when the window docks
 again. The choice lives for the session only: it is not saved in the project and a restart shows the mixer again.
-`state` reports it as `view.mixer`. Any other word, or none, is refused with
+`state` reports it as `view.mixer`. The words are lower case only. The raw socket refuses any other word, or none, with
 ```
 error: usage: view mixer|arrange|toggle|compact|full
 ```
+and the CLI, which checks its arguments before connecting, says which one is wrong and then prints its usage line:
+```
+error: view takes one word: mixer, arrange, toggle, compact or full (lower case), got 'MIXER'
+error: view takes 1 argument, got 2
+```
+The same goes for a path that is too long for `save`, `open` or `export`: the CLI says
+`error: path is too long: 122 bytes, at most 120` (the raw socket says `error: path is too long`), and a path with a space or
+a control character is refused with `path must not contain spaces or control characters, got '...'`.
 
 ### Files
 

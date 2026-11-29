@@ -159,6 +159,14 @@ pub fn control_clear(argv: [*c][*c]u8, argc: c_int) [*c]const u8 {
     ext.midi_clip_clear(track);
     fns.piano_undo_commit(track, &before, "Clear notes");
     control_show_piano_track(track);
+    // A compact mixer keeps the track the piano roll shows; the one just emptied would stay for ever, so the
+    // selection moves to the last track that holds something (QA U13).
+    if (app.mixer_compact != 0) {
+        var used: [st.SERIDIAN_TRACK_COUNT]bool = undefined;
+        fns.track_used_mask(&used);
+        const next: c_int = @intCast(layout_math.selectionAfterClear(&used, @intCast(track)));
+        if (next != track) control_show_piano_track(next);
+    }
     fns.set_status("Notes cleared from the command socket");
     return null;
 }
@@ -260,12 +268,8 @@ pub fn control_view(argv: [*c][*c]u8, argc: c_int) [*c]const u8 {
     if (argc != 2) return usage;
     const command = layout_math.parseViewCommand(std.mem.span(@as([*:0]const u8, @ptrCast(argv[1])))) orelse return usage;
     const shown = fns.mixer_set_view(command);
-    const detail: [*c]const u8 = switch (command) {
-        .compact => "mixer compact",
-        .full => "mixer full",
-        .mixer, .arrange, .toggle => if (shown) "mixer shown" else "mixer hidden",
-    };
-    _ = libc.snprintf(&st.control_ok_detail, st.control_ok_detail.len, "%s", detail);
+    const detail = layout_math.viewReply(command, shown, fns.mixer_popout_is_open() != 0);
+    _ = libc.snprintf(&st.control_ok_detail, st.control_ok_detail.len, "%.*s", @as(c_int, @intCast(detail.len)), detail.ptr);
     return null;
 }
 

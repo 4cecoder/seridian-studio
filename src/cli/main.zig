@@ -1015,6 +1015,17 @@ fn describeProblem(buf: []u8, name: []const u8, args: []const []const u8) []cons
         if (args.len != 1) return countProblem(buf, "bpm takes 1 argument", args.len);
         return floatProblem(buf, "tempo", args[0], 20, 300) orelse fallback;
     }
+    if (eql(u8, name, "view")) {
+        if (args.len != 1) return countProblem(buf, "view takes 1 argument", args.len);
+        return given(buf, "view takes one word: mixer, arrange, toggle, compact or full (lower case)", args[0]);
+    }
+    if (eql(u8, name, "save") or eql(u8, name, "open") or eql(u8, name, "export")) {
+        if (args.len != 1) return std.fmt.bufPrint(buf, "{s} takes 1 path, got {d}", .{ name, args.len }) catch fallback;
+        const path = args[0];
+        if (path.len == 0) return "path must not be empty";
+        if (path.len > max_path_bytes) return std.fmt.bufPrint(buf, "path is too long: {d} bytes, at most {d}", .{ path.len, max_path_bytes }) catch fallback;
+        return given(buf, "path must not contain spaces or control characters", path);
+    }
     if (eql(u8, name, "timesig")) {
         if (args.len != 1) return countProblem(buf, "timesig takes 1 argument", args.len);
         return given(buf, control_limits.time_sig_message, args[0]);
@@ -1721,6 +1732,19 @@ test "describeProblem covers tempo, set, eq, auto and clear" {
 test "describeProblem names the time signature rule (G8)" {
     try expectProblem("time signature must be 1..32 over 2, 4, 8 or 16, for example 6/8, got '4/3'", "timesig", &.{"4/3"});
     try expectProblem("timesig takes 1 argument, got 0", "timesig", &.{});
+}
+
+test "describeProblem explains view words and path limits (B40, B41)" {
+    try expectProblem("view takes one word: mixer, arrange, toggle, compact or full (lower case), got 'MIXER'", "view", &.{"MIXER"});
+    try expectProblem("view takes one word: mixer, arrange, toggle, compact or full (lower case), got 'hide'", "view", &.{"hide"});
+    try expectProblem("view takes 1 argument, got 0", "view", &.{});
+    try expectProblem("view takes 1 argument, got 2", "view", &.{ "mixer", "arrange" });
+    var long: [124]u8 = undefined;
+    @memset(&long, 'x');
+    try expectProblem("path is too long: 124 bytes, at most 120", "save", &.{long[0..]});
+    try expectProblem("path is too long: 121 bytes, at most 120", "export", &.{long[0..121]});
+    try expectProblem("path must not contain spaces or control characters, got 'a b'", "open", &.{"a b"});
+    try expectProblem("save takes 1 path, got 0", "save", &.{});
 }
 
 test "describeProblem falls back to a plain message for shapes it does not know" {

@@ -879,10 +879,16 @@ pub fn mixer_set_view(command: layout_math.ViewCommand) bool {
         popout_buttons_sync();
         track_visibility_tick();
     }
+    const popped_out = mixer_popout_is_open() != 0;
     switch (command) {
         .compact => fns.set_status("Compact mixer: the empty tracks at the end are hidden"),
         .full => fns.set_status("Full mixer: every track is shown"),
-        .mixer, .arrange, .toggle => fns.set_status(if (shown) "Mixer shown" else "Mixer hidden: the arrangement has the room"),
+        .mixer, .arrange, .toggle => if (popped_out) {
+            // the docked panel is collapsed while the Mixer window is open: do not claim a change that cannot be seen
+            fns.set_status("The mixer is in its own window; the choice applies when it docks again");
+        } else {
+            fns.set_status(if (shown) "Mixer shown" else "Mixer hidden: the arrangement has the room");
+        },
     }
     return shown;
 }

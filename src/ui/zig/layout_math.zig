@@ -56,6 +56,61 @@ pub fn dockVisible(mixer_shown: bool, popped_out: bool) bool {
     return mixer_shown and !popped_out;
 }
 
+/// The text after `ok` for a `view` command. While the Mixer window is open the docked panel is collapsed whatever is
+/// wanted, so the reply says the mixer is in its own window instead of claiming it was shown or hidden (QA B42).
+/// `compact` and `full` also say whether the mixer is shown (QA B41).
+pub fn viewReply(command: ViewCommand, mixer_shown: bool, popped_out: bool) []const u8 {
+    if (popped_out) return switch (command) {
+        .mixer, .arrange, .toggle => "mixer is in its own window",
+        .compact => "mixer compact (mixer is in its own window)",
+        .full => "mixer full (mixer is in its own window)",
+    };
+    return switch (command) {
+        .mixer, .arrange, .toggle => if (mixer_shown) "mixer shown" else "mixer hidden",
+        .compact => if (mixer_shown) "mixer compact (mixer shown)" else "mixer compact (mixer hidden)",
+        .full => if (mixer_shown) "mixer full (mixer shown)" else "mixer full (mixer hidden)",
+    };
+}
+
+/// The track the piano roll shows after the notes of `cleared` were removed from a compact mixer: the cleared track
+/// is empty now, so the selection moves to the last track that holds something (track 0 when none does), and the
+/// compact mixer can shrink again (QA U13). `used` says which tracks hold something.
+pub fn selectionAfterClear(used: []const bool, cleared: usize) usize {
+    _ = cleared;
+    var last: usize = 0;
+    for (used, 0..) |is_used, i| {
+        if (is_used) last = i;
+    }
+    return last;
+}
+
+test "viewReply: shown or hidden, or that the mixer is in its own window" {
+    try testing.expectEqualStrings("mixer shown", viewReply(.mixer, true, false));
+    try testing.expectEqualStrings("mixer hidden", viewReply(.arrange, false, false));
+    try testing.expectEqualStrings("mixer shown", viewReply(.toggle, true, false));
+    try testing.expectEqualStrings("mixer hidden", viewReply(.toggle, false, false));
+    for ([_]ViewCommand{ .mixer, .arrange, .toggle }) |c| {
+        try testing.expectEqualStrings("mixer is in its own window", viewReply(c, true, true));
+        try testing.expectEqualStrings("mixer is in its own window", viewReply(c, false, true));
+    }
+}
+
+test "viewReply: compact and full say how the mixer is shown" {
+    try testing.expectEqualStrings("mixer compact (mixer shown)", viewReply(.compact, true, false));
+    try testing.expectEqualStrings("mixer compact (mixer hidden)", viewReply(.compact, false, false));
+    try testing.expectEqualStrings("mixer compact (mixer is in its own window)", viewReply(.compact, true, true));
+    try testing.expectEqualStrings("mixer full (mixer shown)", viewReply(.full, true, false));
+    try testing.expectEqualStrings("mixer full (mixer hidden)", viewReply(.full, false, false));
+    try testing.expectEqualStrings("mixer full (mixer is in its own window)", viewReply(.full, false, true));
+}
+
+test "selectionAfterClear: the last track that still holds something, else the first" {
+    try testing.expectEqual(@as(usize, 0), selectionAfterClear(&.{ true, false, false, false, false, false, false, false }, 1));
+    try testing.expectEqual(@as(usize, 2), selectionAfterClear(&.{ true, false, true, false, false, false, false, false }, 6));
+    try testing.expectEqual(@as(usize, 0), selectionAfterClear(&.{ false, false, false, false, false, false, false, false }, 6));
+    try testing.expectEqual(@as(usize, 0), selectionAfterClear(&.{}, 0));
+}
+
 test "parseViewCommand: mixer, arrange, toggle, compact and full, nothing else" {
     try testing.expectEqual(@as(?ViewCommand, .mixer), parseViewCommand("mixer"));
     try testing.expectEqual(@as(?ViewCommand, .arrange), parseViewCommand("arrange"));

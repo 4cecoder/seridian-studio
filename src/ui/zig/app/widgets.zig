@@ -421,8 +421,8 @@ const layout_math = @import("../layout_math.zig");
 
 /// How many tracks, from the first, the strips and lanes show now: all of them in a full mixer, in a compact one
 /// those up to the last that holds clips, notes, an instrument or an armed track, plus the track the piano roll shows.
-pub fn compute_visible_tracks() c_int {
-    var used: [st.SERIDIAN_TRACK_COUNT]bool = undefined;
+/// Which tracks hold something: clips, notes, an instrument or an armed track.
+pub fn track_used_mask(used: *[st.SERIDIAN_TRACK_COUNT]bool) void {
     var track: c_int = 0;
     while (track < st.SERIDIAN_TRACK_COUNT) : (track += 1) {
         used[@intCast(track)] = ext.track_get_clip_count(app.engine, track) > 0 or
@@ -430,6 +430,11 @@ pub fn compute_visible_tracks() c_int {
             ext.audio_engine_track_has_instrument(app.engine, track) != 0 or
             ext.audio_engine_get_track_arm(app.engine, track) != 0;
     }
+}
+
+pub fn compute_visible_tracks() c_int {
+    var used: [st.SERIDIAN_TRACK_COUNT]bool = undefined;
+    track_used_mask(&used);
     const keep: ?usize = if (app.piano_track >= 0) @intCast(app.piano_track) else null;
     return @intCast(layout_math.visibleTrackCount(&used, app.mixer_compact != 0, keep));
 }

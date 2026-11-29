@@ -474,6 +474,12 @@ test_view_commands() {
     [ "$reply" = "error: usage: view mixer|arrange|toggle|compact|full" ] && pass "raw socket: $reply" || fail "raw 'view hide': '$reply'"
     reply="$(raw_send 'view\n')"
     [ "$reply" = "error: usage: view mixer|arrange|toggle|compact|full" ] && pass "raw socket, no word: $reply" || fail "raw 'view': '$reply'"
+    reply="$("$CLI" view MIXER 2>&1 | head -1)"
+    [ "$reply" = "error: view takes one word: mixer, arrange, toggle, compact or full (lower case), got 'MIXER'" ] && pass "CLI names the lower-case rule: $reply" || fail "CLI 'view MIXER': '$reply'"
+    reply="$("$CLI" view mixer arrange 2>&1 | head -1)"
+    [ "$reply" = "error: view takes 1 argument, got 2" ] && pass "CLI counts the words: $reply" || fail "CLI 'view mixer arrange': '$reply'"
+    reply="$("$CLI" save "/tmp/x/$(python3 -I -c "print('c'*115)")" 2>&1 | head -1)"
+    [ "$reply" = "error: path is too long: 122 bytes, at most 120" ] && pass "CLI names the length limit: $reply" || fail "CLI long path: '$reply'"
     grep -qF 'error: usage: view mixer|arrange|toggle|compact|full' "$ROOT/docs/CONTROL.md" && pass "docs/CONTROL.md quotes the usage line" || fail "docs/CONTROL.md does not quote the view usage"
 }
 
@@ -540,7 +546,7 @@ test_compact_mixer() {
     [ "$(state_field '.view.compact')" = "false" ] && pass "the mixer starts full" || fail "the mixer starts full"
     [ "$(wait_text '.view.visible_tracks' 8)" = "8" ] && pass "full shows 8 tracks" || fail "full shows $(state_field '.view.visible_tracks') tracks"
     reply="$("$CLI" view compact 2>&1)"
-    [ "$reply" = "ok mixer compact" ] && pass "view compact: $reply" || fail "view compact: '$reply'"
+    [ "$reply" = "ok mixer compact (mixer shown)" ] && pass "view compact: $reply" || fail "view compact: '$reply'"
     want="$(expected_visible)"
     [ "$(wait_text '.view.visible_tracks' "$want")" = "$want" ] && pass "compact shows $want tracks (the last one with notes, an instrument or the piano roll)" || fail "compact shows $(state_field '.view.visible_tracks'), wanted $want"
     [ "$want" -lt 8 ] && pass "which is fewer than 8" || fail "nothing was hidden: every track holds something, the test cannot tell"
@@ -555,8 +561,17 @@ test_compact_mixer() {
     sections="$(grep -c '^\[Track[0-9]\]' "$dir/project.daw")"
     [ "$sections" = "8" ] && pass "the saved project still holds 8 tracks" || fail "the saved project holds $sections tracks"
     reply="$("$CLI" view full 2>&1)"
-    [ "$reply" = "ok mixer full" ] && pass "view full: $reply" || fail "view full: '$reply'"
+    [ "$reply" = "ok mixer full (mixer shown)" ] && pass "view full: $reply" || fail "view full: '$reply'"
     [ "$(wait_text '.view.visible_tracks' 8)" = "8" ] && pass "full shows 8 tracks again" || fail "full shows $(state_field '.view.visible_tracks')"
+    # U13: clearing the track the piano roll shows lets the compact mixer shrink again
+    "$CLI" view compact >/dev/null 2>&1
+    "$CLI" note 7 60 0 1 >/dev/null 2>&1
+    [ "$(wait_text '.view.visible_tracks' 7)" = "7" ] && pass "a note on track 7 shows 7 tracks" || fail "after a note on track 7: $(state_field '.view.visible_tracks')"
+    "$CLI" clear 7 >/dev/null 2>&1
+    want="$(expected_visible)"
+    [ "$(wait_text '.view.visible_tracks' "$want")" = "$want" ] && [ "$want" -lt 7 ] && pass "clear 7 shrinks the compact mixer to $want tracks" || fail "after clear 7: $(state_field '.view.visible_tracks') tracks, wanted $want (below 7)"
+    [ "$(state_field '.piano_roll.track')" = "$((want - 1))" ] && pass "the piano roll follows to track $want" || fail "the piano roll shows track $(state_field '.piano_roll.track')"
+    "$CLI" view full >/dev/null 2>&1
     for t in 3; do "$CLI" clear "$t" >/dev/null 2>&1; done
 }
 
