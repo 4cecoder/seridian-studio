@@ -90,6 +90,8 @@ pub const UiView = extern struct {
     mixer_layout: c_int,
     /// What the status bar says right now (empty when it shows its hint), docs/QA.md B46.
     status: [UI_STATE_STATUS_CAPACITY]u8,
+    /// 1 when the session has changes that were not saved (the header and the window title carry a dot, U15).
+    dirty: c_int,
 };
 
 fn mixerModeName(mode: c_int) []const u8 {
@@ -238,6 +240,7 @@ pub export fn ui_state_format(state: ?*const UiState, buffer: [*c]u8, buffer_siz
     cursor_put_json_string(&cursor, &s.view.title);
     cursor_put(&cursor, ",\"status\":");
     cursor_put_json_string(&cursor, &s.view.status);
+    cursor_printf(&cursor, ",\"dirty\":%s", .{yes_no(s.view.dirty)});
     cursor_printf(&cursor, ",\"mixer\":%s,\"arrangement\":{\"empty_hint\":%s,\"midi_clips\":%d,\"preview_notes\":%d,\"seconds\":%.3f,\"preview_rebuilds\":%d},\"ruler\":{\"bar_seconds\":%.3f,\"beats_per_bar\":%d,\"beat_unit\":%d}", .{
         yes_no(s.view.mixer_shown),
         yes_no(s.view.empty_hint),

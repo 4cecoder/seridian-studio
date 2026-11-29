@@ -310,3 +310,11 @@ test "format writes the status bar text" {
     const out = format(&state, &json);
     try expectContains(out.text, "\"status\":\"Could not open the session: \\\"x\\\"\"");
 }
+
+test "format writes whether the session has unsaved changes" {
+    var json: [ui_state.UI_STATE_JSON_CAPACITY]u8 = undefined;
+    var state = sampleState();
+    try expectContains(format(&state, &json).text, "\"dirty\":false");
+    state.view.dirty = 1;
+    try expectContains(format(&state, &json).text, "\"dirty\":true");
+}

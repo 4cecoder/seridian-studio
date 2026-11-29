@@ -33,6 +33,18 @@ pub fn sessionName(out: *[max_name_bytes]u8, project_name: []const u8, folder: ?
     return untitled;
 }
 
+/// What goes in front of the name of a session with unsaved changes (U15).
+pub const dirty_mark = "\u{2022} ";
+
+/// `name`, with `dirty_mark` in front when the session has unsaved changes.
+pub fn markedName(out: *[max_name_bytes + dirty_mark.len]u8, name: []const u8, dirty: bool) []const u8 {
+    const prefix: []const u8 = if (dirty) dirty_mark else "";
+    @memcpy(out[0..prefix.len], prefix);
+    const kept = @min(name.len, max_name_bytes);
+    @memcpy(out[prefix.len..][0..kept], name[0..kept]);
+    return out[0 .. prefix.len + kept];
+}
+
 /// "<name> — Seridian Studio" in `out`, cut when it does not fit.
 pub fn windowTitle(out: []u8, name: []const u8) []const u8 {
     var used: usize = 0;
@@ -102,4 +114,24 @@ test "windowTitle: name, a dash, the app name; cut cleanly in a small buffer" {
     try testing.expect(std.unicode.utf8ValidateSlice(cut));
     var none: [0]u8 = undefined;
     try testing.expectEqualStrings("", windowTitle(&none, "lofi"));
+}
+
+test "markedName: a clean session keeps its name, a dirty one gets a dot in front" {
+    var buf: [max_name_bytes + dirty_mark.len]u8 = undefined;
+    try testing.expectEqualStrings("lofi", markedName(&buf, "lofi", false));
+    try testing.expectEqualStrings("\u{2022} lofi", markedName(&buf, "lofi", true));
+}
+
+test "markedName: the longest name still fits with the dot" {
+    var buf: [max_name_bytes + dirty_mark.len]u8 = undefined;
+    var name: [max_name_bytes]u8 = undefined;
+    @memset(&name, 'n');
+    try testing.expectEqual(@as(usize, max_name_bytes + dirty_mark.len), markedName(&buf, &name, true).len);
+}
+
+test "windowTitle: a dirty session reads '• name — Seridian Studio'" {
+    var name_buf: [max_name_bytes + dirty_mark.len]u8 = undefined;
+    var out: [160]u8 = undefined;
+    try testing.expectEqualStrings("\u{2022} lofi \u{2014} Seridian Studio", windowTitle(&out, markedName(&name_buf, "lofi", true)));
+    try testing.expectEqualStrings("lofi \u{2014} Seridian Studio", windowTitle(&out, markedName(&name_buf, "lofi", false)));
 }

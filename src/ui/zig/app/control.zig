@@ -379,6 +379,7 @@ pub fn control_save(argv: [*c][*c]u8, argc: c_int) [*c]const u8 {
     if (fns.make_directory_tree(argv[1]) != 0) return file_problem("could not create the folder", argv[1], errno_text());
     fns.project_capture_mixer();
     if (ext.project_save_as(argv[1]) != 0) return file_problem("could not save the session to", argv[1], engine_cause());
+    fns.autosave_reset_baseline(); // saved: nothing is unsaved, and the recovery copy is no longer needed
     fns.update_project_title();
     fns.set_status("Session saved from the command socket");
     return null;
@@ -680,7 +681,10 @@ pub export fn seridian_raven_run(engine: ?*anyopaque) callconv(.c) c_int {
         // frame_count++ % STATE_SNAPSHOT_EVERY_FRAMES
         const snapshot_due = frame_count % st.STATE_SNAPSHOT_EVERY_FRAMES == 0;
         frame_count +%= 1;
-        if (snapshot_due) fns.write_state_snapshot();
+        if (snapshot_due) {
+            fns.write_state_snapshot();
+            fns.dirty_marker_tick();
+        }
         fns.sync_transport_visuals(frame_count);
         fns.midi_refresh_tick();
         if (ext.audio_engine_is_playing(app.engine) != 0) {

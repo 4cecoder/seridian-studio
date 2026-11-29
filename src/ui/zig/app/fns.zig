@@ -101,6 +101,7 @@ pub const on_fx_enabled = project.on_fx_enabled;
 pub const on_fx_remove = project.on_fx_remove;
 pub const on_fx_param = project.on_fx_param;
 pub const rebuild_fx_slots = project.rebuild_fx_slots;
+pub const dirty_marker_tick = project.dirty_marker_tick;
 pub const update_project_title = project.update_project_title;
 pub const make_directory_tree = project.make_directory_tree;
 pub const modal_dialog_open = project.modal_dialog_open;

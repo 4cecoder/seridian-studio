@@ -349,6 +349,7 @@ pub fn write_state_snapshot() void {
     state.view.mixer_layout = app.mixer_layout;
     state.view.visible_tracks = app.visible_tracks;
     if (app.empty_hint != raven.R_INVALID_ID) state.view.empty_hint = @intFromBool(raven.Rwidget_get_visibility(app.empty_hint) == raven.R_VISIBLE);
+    state.view.dirty = @intFromBool(fns.session_is_dirty());
     if (st.status.visible(fns.monotonic_seconds())) |text| _ = libc.snprintf(&state.view.status, state.view.status.len, "%s", text.ptr);
     if (app.window != raven.R_INVALID_ID) {
         const title: [*c]const u8 = raven.Rwindow_get_title(app.window);

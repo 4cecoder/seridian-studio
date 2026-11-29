@@ -115,6 +115,14 @@ pub fn rebuild_fx_slots() void {
     }
 }
 
+/// What the header and title showed last: the dot appears and goes without a New, Open or Save.
+var shown_dirty: bool = false;
+
+/// Once per snapshot frame: redraws the name when the session turned dirty or clean since the last draw.
+pub fn dirty_marker_tick() void {
+    if (session_is_dirty() != shown_dirty) update_project_title();
+}
+
 /// Shows the session name in the header and in the window title: the folder it lives in, else its project name,
 /// else "Untitled Session" (see title_math.zig). Called after every New, Open, Save and Save As, from the window
 /// and from the socket alike.
@@ -127,15 +135,19 @@ pub fn update_project_title() void {
         if (project_name != null) std.mem.span(@as([*:0]const u8, @ptrCast(project_name))) else "",
         if (folder != null) std.mem.span(@as([*:0]const u8, @ptrCast(folder))) else null,
     );
-    var label_text: [title_math.max_name_bytes + 1]u8 = undefined;
-    @memcpy(label_text[0..name.len], name);
-    label_text[name.len] = 0;
+    var marked_buffer: [title_math.max_name_bytes + title_math.dirty_mark.len]u8 = undefined;
+    const dirty = session_is_dirty();
+    const marked = title_math.markedName(&marked_buffer, name, dirty);
+    shown_dirty = dirty;
+    var label_text: [title_math.max_name_bytes + title_math.dirty_mark.len + 1]u8 = undefined;
+    @memcpy(label_text[0..marked.len], marked);
+    label_text[marked.len] = 0;
     if (app.project_label != raven.R_INVALID_ID) {
         raven.Rlabel_set_text(app.project_label, &label_text);
         raven.Rwidget_set_tooltip(app.project_label, if (folder != null) folder else "Not saved yet");
     }
     var title_buffer: [ui_state.UI_STATE_TITLE_CAPACITY]u8 = undefined;
-    const title = title_math.windowTitle(title_buffer[0 .. title_buffer.len - 1], name);
+    const title = title_math.windowTitle(title_buffer[0 .. title_buffer.len - 1], marked);
     title_buffer[title.len] = 0;
     if (app.window != raven.R_INVALID_ID) raven.Rwindow_set_title(app.window, &title_buffer);
 }
