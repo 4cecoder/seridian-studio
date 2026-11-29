@@ -29,4 +29,5 @@ test {
     _ = @import("scroll_wrap.zig");
     _ = @import("track_names.zig");
     _ = @import("layout_math.zig");
+    _ = @import("arrangement_math.zig");
 }

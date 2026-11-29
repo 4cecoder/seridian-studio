@@ -60,6 +60,11 @@ pub const UiAudioState = extern struct {
 pub const UiView = extern struct {
     /// 1 when the docked mixer is wanted (it may still be collapsed while the Mixer window is open).
     mixer_shown: c_int,
+    /// 1 while the arrangement shows its "No clips in this session yet" hint.
+    empty_hint: c_int,
+    /// MIDI clips on the timeline, and the preview notes drawn inside them.
+    midi_clips: c_int,
+    preview_notes: c_int,
 };
 
 pub const UiState = extern struct {
@@ -191,7 +196,12 @@ pub export fn ui_state_format(state: ?*const UiState, buffer: [*c]u8, buffer_siz
     cursor_put(&cursor, ",\"backend\":");
     cursor_put_json_string(&cursor, &s.audio.backend);
     cursor_put(&cursor, "}");
-    cursor_printf(&cursor, ",\"view\":{\"mixer\":%s}}", .{yes_no(s.view.mixer_shown)});
+    cursor_printf(&cursor, ",\"view\":{\"mixer\":%s,\"arrangement\":{\"empty_hint\":%s,\"midi_clips\":%d,\"preview_notes\":%d}}}", .{
+        yes_no(s.view.mixer_shown),
+        yes_no(s.view.empty_hint),
+        s.view.midi_clips,
+        s.view.preview_notes,
+    });
 
     if (cursor.overflow != 0) return -1;
     return @intCast(cursor.length);

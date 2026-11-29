@@ -1219,6 +1219,15 @@ pub extern fn Rtimeline_set_item(timeline: Rid, item: c_int, track: c_int, start
 pub extern fn Rtimeline_set_item_label(timeline: Rid, item: c_int, label: [*c]const u8) void;
 pub extern fn Rtimeline_get_item_label(timeline: Rid, item: c_int) [*c]const u8;
 pub extern fn Rtimeline_set_item_color(timeline: Rid, item: c_int, r: f32, g: f32, b: f32) void;
+pub const struct_RTimelineNote = extern struct {
+    x0: f32 = 0,
+    y0: f32 = 0,
+    x1: f32 = 0,
+    y1: f32 = 0,
+};
+pub const RTimelineNote = struct_RTimelineNote;
+pub extern fn Rtimeline_set_item_notes(timeline: Rid, item: c_int, notes: [*c]const RTimelineNote, count: c_int) void;
+pub extern fn Rtimeline_get_item_note_count(timeline: Rid, item: c_int) c_int;
 pub extern fn Rtimeline_get_item_count(timeline: Rid) c_int;
 pub extern fn Rtimeline_get_item(timeline: Rid, index: c_int) c_int;
 pub extern fn Rtimeline_select(timeline: Rid, item: c_int, add: c_int) void;

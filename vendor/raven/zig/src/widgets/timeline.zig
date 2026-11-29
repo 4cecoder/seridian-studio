@@ -80,6 +80,9 @@ const rvn_tl_item_t = extern struct {
     color: base.rvn_color_t,
     has_color: c_int,
     selected: c_int,
+    /// Seridian: preview notes drawn inside a clip (a copy, `note_count` entries, null when none).
+    notes: [*c]raven.RTimelineNote,
+    note_count: c_int,
     /// where it was when the gesture started
     from_start: f64,
     from_length: f64,
@@ -208,6 +211,7 @@ fn rvn_tl_remove_item_at(tl: [*c]rvn_timeline_t, index: u32) void {
     if (tl.*.hot_item == tl.*.items[index].id) tl.*.hot_item = 0;
     if (tl.*.drag_item == tl.*.items[index].id) tl.*.drag_item = 0;
     base.rvn_free(tl.*.items[index].label);
+    base.rvn_free(tl.*.items[index].notes);
     _ = libc.memmove(&tl.*.items[index], &tl.*.items[index + 1], @sizeOf(rvn_tl_item_t) * @as(usize, tl.*.item_count - index - 1));
     tl.*.item_count -= 1;
 }
@@ -565,7 +569,10 @@ fn rvn_timeline_init(widget: [*c]widget_h.rvn_widget_t) callconv(.c) void {
 
 fn rvn_tl_clear(tl: [*c]rvn_timeline_t) void {
     var i: u32 = 0;
-    while (i < tl.*.item_count) : (i += 1) base.rvn_free(tl.*.items[i].label);
+    while (i < tl.*.item_count) : (i += 1) {
+        base.rvn_free(tl.*.items[i].label);
+        base.rvn_free(tl.*.items[i].notes);
+    }
     i = 0;
     while (i < tl.*.track_count) : (i += 1) base.rvn_free(tl.*.tracks[i].name);
     tl.*.item_count = 0;
@@ -606,6 +613,24 @@ fn rvn_tl_light(color: base.rvn_color_t) c_int {
 fn rvn_tl_paint_diamond(painter: [*c]draw_h.RPainter, cx: f32, cy: f32, half: f32, color: base.rvn_color_t) void {
     draw_h.rvn_paint_triangle(painter, cx - half, cy, cx, cy - half, cx + half, cy, color);
     draw_h.rvn_paint_triangle(painter, cx - half, cy, cx, cy + half, cx + half, cy, color);
+}
+
+/// Seridian: the mini piano roll of a clip. The notes are fractions of the clip body, inset a little from its edge.
+fn rvn_tl_paint_notes(painter: [*c]draw_h.RPainter, item: [*c]const rvn_tl_item_t, rect: base.rvn_rect_t, color: base.rvn_color_t, opacity: f32) void {
+    const inner = base.rvn_rect(rect.x + 3.0, rect.y + 4.0, base.rvn_maxf(rect.w - 6.0, 1.0), base.rvn_maxf(rect.h - 8.0, 1.0));
+    const ink = if (rvn_tl_light(color) != 0) base.rvn_hex(0x101014, 255) else base.rvn_hex(0xFFFFFF, 255);
+    const fill = base.rvn_color_fade(ink, 0.62 * opacity);
+    draw_h.rvn_paint_push_clip(painter, rect);
+    var n: c_int = 0;
+    while (n < item.*.note_count) : (n += 1) {
+        const note = item.*.notes[@intCast(n)];
+        const x = inner.x + note.x0 * inner.w;
+        const w = base.rvn_maxf((note.x1 - note.x0) * inner.w, 1.0);
+        const y = inner.y + note.y0 * inner.h;
+        const h = base.rvn_maxf((note.y1 - note.y0) * inner.h - 0.5, 1.5);
+        draw_h.rvn_paint_rect(painter, base.rvn_rect(x, y, w, h), fill);
+    }
+    draw_h.rvn_paint_pop_clip(painter);
 }
 
 fn rvn_timeline_paint(widget: [*c]widget_h.rvn_widget_t, painter_: ?*raven.RPainter) callconv(.c) void {
@@ -719,6 +744,9 @@ fn rvn_timeline_paint(widget: [*c]widget_h.rvn_widget_t, painter_: ?*raven.RPain
                 // a band of light along the top: the clip is a little raised
                 if (rect.h > 12.0 and rect.w > 8.0) {
                     draw_h.rvn_paint_box(painter, base.rvn_rect(rect.x + 2.0, rect.y + 2.0, rect.w - 4.0, base.rvn_minf(rect.h * 0.42, 12.0)), base.rvn_maxf(clip_radius - 2.0, 1.0), base.rvn_rgba(1.0, 1.0, 1.0, 0.09 * opacity), 0.0, 0);
+                }
+                if (item.*.note_count > 0 and rect.w > 6.0 and rect.h > 10.0) {
+                    rvn_tl_paint_notes(painter, item, rect, color, opacity);
                 }
                 if (item.*.label != null and rect.w > 26.0) {
                     // the name stays in sight while the clip starts before what is shown
@@ -1940,6 +1968,34 @@ export fn Rtimeline_set_item_color(id: raven.Rid, item_id: c_int, r: f32, g: f32
     item.*.color = base.rvn_rgba(r, g, b, 1.0);
     item.*.has_color = raven.R_TRUE;
     widget_h.rvn_widget_invalidate_paint(&tl.*.base);
+}
+
+/// Seridian addition: sets (copies) the preview notes of a clip; `count` of 0 or a null `notes` removes them.
+export fn Rtimeline_set_item_notes(id: raven.Rid, item_id: c_int, notes: [*c]const raven.RTimelineNote, count: c_int) void {
+    const tl = rvn_timeline_check(id, "Rtimeline_set_item_notes");
+    if (tl == null) return;
+    const item = rvn_tl_item(tl, item_id);
+    if (item == null) return;
+    base.rvn_free(item.*.notes);
+    item.*.notes = null;
+    item.*.note_count = 0;
+    if (notes != null and count > 0) {
+        const bytes = @sizeOf(raven.RTimelineNote) * @as(usize, @intCast(count));
+        const copy = base.rvn_calloc(bytes);
+        if (copy != null) {
+            item.*.notes = @ptrCast(@alignCast(copy));
+            @memcpy(@as([*]u8, @ptrCast(copy))[0..bytes], @as([*]const u8, @ptrCast(notes))[0..bytes]);
+            item.*.note_count = count;
+        }
+    }
+    widget_h.rvn_widget_invalidate_paint(&tl.*.base);
+}
+
+export fn Rtimeline_get_item_note_count(id: raven.Rid, item_id: c_int) c_int {
+    const tl = rvn_timeline_check(id, "Rtimeline_get_item_note_count");
+    if (tl == null) return 0;
+    const item = rvn_tl_item(tl, item_id);
+    return if (item != null) item.*.note_count else 0;
 }
 
 export fn Rtimeline_get_item_count(id: raven.Rid) c_int {

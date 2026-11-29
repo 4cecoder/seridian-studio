@@ -229,8 +229,21 @@ test "L1: format reports whether the mixer is shown" {
     state.view.mixer_shown = 1;
     var out = format(&state, &json);
     try expect(out.written > 0);
-    try expectContains(out.text, "\"view\":{\"mixer\":true}");
+    try expectContains(out.text, "\"mixer\":true");
     state.view.mixer_shown = 0;
     out = format(&state, &json);
-    try expectContains(out.text, "\"view\":{\"mixer\":false}");
+    try expectContains(out.text, "\"mixer\":false");
+}
+
+test "L2: format reports what the arrangement shows" {
+    var json: [ui_state.UI_STATE_JSON_CAPACITY]u8 = undefined;
+    var state = sampleState();
+    state.view.empty_hint = 1;
+    var out = format(&state, &json);
+    try expectContains(out.text, "\"view\":{\"mixer\":false,\"arrangement\":{\"empty_hint\":true,\"midi_clips\":0,\"preview_notes\":0}}");
+    state.view.empty_hint = 0;
+    state.view.midi_clips = 2;
+    state.view.preview_notes = 791;
+    out = format(&state, &json);
+    try expectContains(out.text, "\"arrangement\":{\"empty_hint\":false,\"midi_clips\":2,\"preview_notes\":791}");
 }

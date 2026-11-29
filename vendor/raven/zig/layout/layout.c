@@ -103,6 +103,12 @@ int main(void) {
 	printf("offsetof RLanguageDesc.annotation %zu\n", offsetof(struct RLanguageDesc, annotation));
 	printf("offsetof RLanguageDesc.flags %zu\n", offsetof(struct RLanguageDesc, flags));
 	printf("offsetof RLanguageDesc.script_language %zu\n", offsetof(struct RLanguageDesc, script_language));
+	printf("sizeof RTimelineNote %zu\n", sizeof(struct RTimelineNote));
+	printf("alignof RTimelineNote %zu\n", _Alignof(struct RTimelineNote));
+	printf("offsetof RTimelineNote.x0 %zu\n", offsetof(struct RTimelineNote, x0));
+	printf("offsetof RTimelineNote.y0 %zu\n", offsetof(struct RTimelineNote, y0));
+	printf("offsetof RTimelineNote.x1 %zu\n", offsetof(struct RTimelineNote, x1));
+	printf("offsetof RTimelineNote.y1 %zu\n", offsetof(struct RTimelineNote, y1));
 	printf("sizeof RFileFilter %zu\n", sizeof(struct RFileFilter));
 	printf("alignof RFileFilter %zu\n", _Alignof(struct RFileFilter));
 	printf("offsetof RFileFilter.name %zu\n", offsetof(struct RFileFilter, name));

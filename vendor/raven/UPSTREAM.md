@@ -16,6 +16,9 @@ This directory vendors [Raven](https://github.com/oscar-soirey/Raven), an Apache
 - API addition (not upstream): `Rset_window_class` / `Rget_window_class` (`include/raven/raven_window.h`,
   `zig/src/widget/window.zig`) name the X11 WM_CLASS of the windows created afterwards (default "raven");
   `rvn_pwindow_desc_t` gained `wm_name` / `wm_class`. Tested by `zig/tests/window_class_test.zig` (check.sh step 5b).
+- API addition (not upstream): `Rtimeline_set_item_notes` / `Rtimeline_get_item_note_count` and the type `RTimelineNote`
+  (`include/raven/raven_tools.h`, `zig/src/widgets/timeline.zig`): a mini piano roll drawn inside a timeline clip.
+  Tested by `zig/tests/timeline_notes_test.zig` (headless, no display).
 - `tools/ravenc` is a Zig program (`ravenc.zig`, built with `zig build-exe` by `tools/ravenc/CMakeLists.txt`); the C
   original is `deprecated-c/tools/ravenc/ravenc.c`, which the test `ravenc_matches_c` (`tools/ravenc/compare.cmake`)
   builds and compares with, byte for byte, on every Raven .xml / .xmlc* file and `tools/ravenc/tests/`.

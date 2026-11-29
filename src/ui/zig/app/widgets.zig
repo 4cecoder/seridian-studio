@@ -13,6 +13,7 @@ const ui_state = @import("../ui_state.zig");
 const window_input = @import("../window_input.zig");
 
 const track_names = @import("../track_names.zig");
+const arrangement_math = @import("../arrangement_math.zig");
 
 const app = &st.app;
 
@@ -323,6 +324,43 @@ pub fn midi_track_span(track: c_int, start_seconds: [*c]f64, length_seconds: [*c
     return 1;
 }
 
+var preview_rects: [arrangement_math.max_preview_notes]arrangement_math.PreviewNote = undefined;
+
+fn read_note(track: c_int, index: c_int) ?arrangement_math.Note {
+    var id: u32 = 0;
+    var start: f64 = 0.0;
+    var duration: f64 = 0.0;
+    var pitch: u8 = 0;
+    var velocity: u8 = 0;
+    var selected: c_int = 0;
+    if (ext.midi_clip_get_note(track, index, &id, &start, &duration, &pitch, &velocity, &selected) != 1) return null;
+    return .{ .start = start, .length = duration, .pitch = pitch };
+}
+
+/// Draws the mini piano roll (min pitch to max pitch) of `track`'s notes inside its MIDI clip `item`. Two passes over
+/// the engine's notes: the extent of all of them, then the evenly thinned rectangles.
+pub fn set_block_preview(track: c_int, item: c_int) void {
+    const count = ext.midi_clip_get_note_count(track);
+    var extent = arrangement_math.Extent{};
+    var index: c_int = 0;
+    while (index < count) : (index += 1) {
+        if (read_note(track, index)) |note| extent.add(note);
+    }
+    const room = @min(extent.count, preview_rects.len);
+    var used: usize = 0;
+    if (room > 0) {
+        var slot: usize = 0;
+        while (slot < room) : (slot += 1) {
+            const wanted: c_int = @intCast(arrangement_math.thinnedIndex(slot, extent.count, room));
+            if (read_note(track, wanted)) |note| {
+                preview_rects[used] = extent.rect(note);
+                used += 1;
+            }
+        }
+    }
+    raven.Rtimeline_set_item_notes(app.timeline, item, @ptrCast(&preview_rects), @intCast(used));
+}
+
 pub fn populate_midi_blocks() void {
     st.midi_block_count = 0;
     var track: c_int = 0;
@@ -332,12 +370,17 @@ pub fn populate_midi_blocks() void {
         if (midi_track_span(track, &start, &length) == 0) continue;
         var fallback_name: [16]u8 = undefined;
         const name = track_display_name(track, &fallback_name, fallback_name.len);
-        const item = raven.Rtimeline_add_clip(app.timeline, track, start, length, name);
+        // The timeline names its tracks by ids it hands out (they do not start at 0, and keep growing after a
+        // clear), so the lane of engine track `track` is asked for by position.
+        const timeline_track = raven.Rtimeline_get_track(app.timeline, track);
+        if (timeline_track == 0) continue;
+        const item = raven.Rtimeline_add_clip(app.timeline, timeline_track, start, length, name);
         if (item == 0) continue;
         const color = track_color(track);
         if (color != null) raven.Rtimeline_set_item_color(app.timeline, item, color.*.color.r, color.*.color.g, color.*.color.b);
-        st.midi_blocks[@intCast(st.midi_block_count)] = .{ .track = track, .item = item, .timeline_track = track };
+        st.midi_blocks[@intCast(st.midi_block_count)] = .{ .track = track, .item = item, .timeline_track = timeline_track };
         st.midi_block_count += 1;
+        set_block_preview(track, item);
     }
 }
 
@@ -369,6 +412,7 @@ pub fn refresh_midi_blocks() void {
         var length: f64 = 0.0;
         if (midi_track_span(st.midi_blocks[@intCast(i)].track, &start, &length) != 0) {
             raven.Rtimeline_set_item(app.timeline, st.midi_blocks[@intCast(i)].item, st.midi_blocks[@intCast(i)].timeline_track, start, length);
+            set_block_preview(st.midi_blocks[@intCast(i)].track, st.midi_blocks[@intCast(i)].item);
         }
     }
 }
@@ -412,7 +456,9 @@ pub fn populate_timeline() void {
     while (track < st.SERIDIAN_TRACK_COUNT) : (track += 1) {
         total_clips += ext.track_get_clip_count(app.engine, track);
     }
-    raven.Rwidget_set_visibility(app.empty_hint, if (total_clips == 0) raven.R_VISIBLE else raven.R_COLLAPSED);
+    // MIDI clips count: a session of notes is not an empty one.
+    const hint_shown = arrangement_math.hintVisible(@intCast(total_clips), @intCast(st.midi_block_count));
+    raven.Rwidget_set_visibility(app.empty_hint, if (hint_shown) raven.R_VISIBLE else raven.R_COLLAPSED);
     update_clip_panel();
 }
 

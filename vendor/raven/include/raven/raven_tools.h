@@ -205,6 +205,17 @@ extern "C" {
 	RAVEN_API void Rtimeline_set_item_label(Rid timeline, int item, const char* label);
 	RAVEN_API const char* Rtimeline_get_item_label(Rid timeline, int item);
 	RAVEN_API void Rtimeline_set_item_color(Rid timeline, int item, float r, float g, float b);
+	/** @brief Seridian addition (not upstream): one note of the preview drawn inside a clip, as fractions (0..1) of the clip's body: x from the left, y from the top. */
+	typedef struct RTimelineNote{
+		float x0;
+		float y0;
+		float x1;
+		float y1;
+	}RTimelineNote;
+	/** @brief Draws a mini piano roll inside a clip: the notes are copied. `count` 0 (or NULL) removes the preview. */
+	RAVEN_API void Rtimeline_set_item_notes(Rid timeline, int item, const RTimelineNote* notes, int count);
+	/** @brief How many preview notes the clip holds. */
+	RAVEN_API int Rtimeline_get_item_note_count(Rid timeline, int item);
 	RAVEN_API int Rtimeline_get_item_count(Rid timeline);
 	/** @return The index-th item, in the order they were added, or 0. */
 	RAVEN_API int Rtimeline_get_item(Rid timeline, int index);

@@ -6,7 +6,7 @@
 # kills only the pid it started.
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
-#   tests: view_commands, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
+#   tests: view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
@@ -477,7 +477,27 @@ test_view_commands() {
     grep -qF 'error: usage: view mixer|arrange|toggle' "$ROOT/docs/CONTROL.md" && pass "docs/CONTROL.md quotes the usage line" || fail "docs/CONTROL.md does not quote the view usage"
 }
 
-ALL="open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands"
+test_arrangement_shows_midi() {
+    echo "== a session with notes draws MIDI clips with a note preview and never says 'No clips' (L2)"
+    local t
+    for t in 1 2 3 4 5 6 7 8; do "$CLI" clear "$t" >/dev/null 2>&1; done
+    [ "$(state_field '.view.arrangement.empty_hint')" = "true" ] && pass "an empty session shows the hint" || fail "an empty session shows the hint (got $(state_field '.view.arrangement.empty_hint'))"
+    [ "$(state_field '.view.arrangement.midi_clips')" = "0" ] && pass "no MIDI clips yet" || fail "no MIDI clips yet"
+    "$CLI" note 1 60 0 1 >/dev/null 2>&1; "$CLI" note 1 67 1 1 >/dev/null 2>&1; "$CLI" note 1 72 2 2 >/dev/null 2>&1
+    [ "$(wait_text '.view.arrangement.empty_hint' false)" = "false" ] && pass "three notes hide the hint" || fail "three notes hide the hint (got $(state_field '.view.arrangement.empty_hint'))"
+    [ "$(state_field '.view.arrangement.midi_clips')" = "1" ] && pass "one MIDI clip on the timeline" || fail "one MIDI clip (got $(state_field '.view.arrangement.midi_clips'))"
+    [ "$(state_field '.view.arrangement.preview_notes')" = "3" ] && pass "its preview holds the three notes" || fail "preview notes (got $(state_field '.view.arrangement.preview_notes'))"
+    "$CLI" note 4 40 0 1 >/dev/null 2>&1; "$CLI" note 4 41 1 1 >/dev/null 2>&1
+    [ "$(wait_text '.view.arrangement.midi_clips' 2)" = "2" ] && pass "a second track makes a second clip" || fail "second clip (got $(state_field '.view.arrangement.midi_clips'))"
+    [ "$(state_field '.view.arrangement.preview_notes')" = "5" ] && pass "previews hold 3 + 2 notes" || fail "previews (got $(state_field '.view.arrangement.preview_notes'))"
+    "$CLI" note 1 80 3 1 >/dev/null 2>&1
+    [ "$(wait_text '.view.arrangement.preview_notes' 6)" = "6" ] && pass "a new note on a clip that exists updates its preview" || fail "preview after a note on an existing clip (got $(state_field '.view.arrangement.preview_notes'))"
+    for t in 1 4; do "$CLI" clear "$t" >/dev/null 2>&1; done
+    [ "$(wait_text '.view.arrangement.empty_hint' true)" = "true" ] && pass "clearing the notes brings the hint back" || fail "hint after clear (got $(state_field '.view.arrangement.empty_hint'))"
+    [ "$(state_field '.view.arrangement.preview_notes')" = "0" ] && pass "and no previews are left" || fail "previews left after clear"
+}
+
+ALL="open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"

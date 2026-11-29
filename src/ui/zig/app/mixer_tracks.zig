@@ -338,6 +338,12 @@ pub fn write_state_snapshot() void {
     }
 
     state.view.mixer_shown = if (app.mixer_hidden == 0) 1 else 0;
+    if (app.empty_hint != raven.R_INVALID_ID) state.view.empty_hint = @intFromBool(raven.Rwidget_get_visibility(app.empty_hint) == raven.R_VISIBLE);
+    var block: c_int = 0;
+    while (block < st.midi_block_count) : (block += 1) {
+        state.view.midi_clips += 1;
+        state.view.preview_notes += raven.Rtimeline_get_item_note_count(app.timeline, st.midi_blocks[@intCast(block)].item);
+    }
 
     var json: [ui_state.UI_STATE_JSON_CAPACITY]u8 = undefined;
     if (ui_state.ui_state_format(&state, &json, json.len) < 0) return;

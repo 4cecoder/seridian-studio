@@ -240,6 +240,8 @@ a command shows that command's result.
 | `piano_roll.note_count` | int | Real number of notes on that track. |
 | `piano_roll.notes` | array | At most the first 256 notes: `pitch`, `start_beat`, `length_beats`, `selected`. |
 | `audio.output_device`, `sample_rate`, `buffer_size`, `backend` | | The audio output. `backend` is `none` when no audio server was found. |
+| `view.arrangement.empty_hint` | bool | The arrangement shows "No clips in this session yet". It is `false` as soon as there is an audio clip or a track with notes. |
+| `view.arrangement.midi_clips`, `preview_notes` | int | MIDI clips drawn on the timeline (one per track with notes) and the preview notes inside them (at most 512 per clip; more notes are thinned evenly). |
 | `view.mixer` | bool | The docked mixer is wanted (see `view`). It stays `true` while the Mixer window is open and holds the strips. |
 
 Each track object:

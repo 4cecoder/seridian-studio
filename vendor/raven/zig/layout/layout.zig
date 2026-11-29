@@ -105,6 +105,12 @@ pub fn main() !void {
     try w.print("offsetof RLanguageDesc.annotation {d}\n", .{@offsetOf(raven.RLanguageDesc, "annotation")});
     try w.print("offsetof RLanguageDesc.flags {d}\n", .{@offsetOf(raven.RLanguageDesc, "flags")});
     try w.print("offsetof RLanguageDesc.script_language {d}\n", .{@offsetOf(raven.RLanguageDesc, "script_language")});
+    try w.print("sizeof RTimelineNote {d}\n", .{@sizeOf(raven.RTimelineNote)});
+    try w.print("alignof RTimelineNote {d}\n", .{@alignOf(raven.RTimelineNote)});
+    try w.print("offsetof RTimelineNote.x0 {d}\n", .{@offsetOf(raven.RTimelineNote, "x0")});
+    try w.print("offsetof RTimelineNote.y0 {d}\n", .{@offsetOf(raven.RTimelineNote, "y0")});
+    try w.print("offsetof RTimelineNote.x1 {d}\n", .{@offsetOf(raven.RTimelineNote, "x1")});
+    try w.print("offsetof RTimelineNote.y1 {d}\n", .{@offsetOf(raven.RTimelineNote, "y1")});
     try w.print("sizeof RFileFilter {d}\n", .{@sizeOf(raven.RFileFilter)});
     try w.print("alignof RFileFilter {d}\n", .{@alignOf(raven.RFileFilter)});
     try w.print("offsetof RFileFilter.name {d}\n", .{@offsetOf(raven.RFileFilter, "name")});
