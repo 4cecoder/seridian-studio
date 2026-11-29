@@ -11,6 +11,7 @@ const ui_math = @import("../ui_math.zig");
 const piano_math = @import("../piano_math.zig");
 const ui_state = @import("../ui_state.zig");
 const meter_math = @import("../meter_math.zig");
+const dialog_math = @import("../dialog_math.zig");
 const ruler_math = @import("../ruler_math.zig");
 const window_input = @import("../window_input.zig");
 
@@ -349,6 +350,15 @@ pub fn write_state_snapshot() void {
     state.view.mixer_layout = app.mixer_layout;
     state.view.visible_tracks = app.visible_tracks;
     if (app.empty_hint != raven.R_INVALID_ID) state.view.empty_hint = @intFromBool(raven.Rwidget_get_visibility(app.empty_hint) == raven.R_VISIBLE);
+    {
+        var start_buffer: [ui_state.UI_STATE_PATH_CAPACITY]u8 = undefined;
+        var name_buffer: [dialog_math.export_name_capacity]u8 = undefined;
+        const chooser: [*c]const u8 = fns.chooser_start_folder(&start_buffer);
+        _ = libc.snprintf(&state.view.chooser_folder, state.view.chooser_folder.len, "%s", @as([*c]const u8, if (chooser != null) chooser else ""));
+        const export_folder: [*c]const u8 = fns.export_start_folder(&start_buffer);
+        _ = libc.snprintf(&state.view.export_folder, state.view.export_folder.len, "%s", @as([*c]const u8, if (export_folder != null) export_folder else ""));
+        _ = libc.snprintf(&state.view.export_name, state.view.export_name.len, "%s", fns.export_proposed_name(&name_buffer));
+    }
     state.view.dirty = @intFromBool(fns.session_is_dirty());
     if (st.status.visible(fns.monotonic_seconds())) |text| _ = libc.snprintf(&state.view.status, state.view.status.len, "%s", text.ptr);
     if (app.window != raven.R_INVALID_ID) {

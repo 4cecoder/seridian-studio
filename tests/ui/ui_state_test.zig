@@ -318,3 +318,15 @@ test "format writes whether the session has unsaved changes" {
     state.view.dirty = 1;
     try expectContains(format(&state, &json).text, "\"dirty\":true");
 }
+
+test "format writes the chooser defaults" {
+    var json: [ui_state.UI_STATE_JSON_CAPACITY]u8 = undefined;
+    var state = sampleState();
+    setText(&state.view.chooser_folder, "/home/u/music");
+    setText(&state.view.export_folder, "/home/u/music/sess2");
+    setText(&state.view.export_name, "sess2.wav");
+    const text = format(&state, &json).text;
+    try expectContains(text, "\"chooser_folder\":\"/home/u/music\"");
+    try expectContains(text, "\"export_folder\":\"/home/u/music/sess2\"");
+    try expectContains(text, "\"export_name\":\"sess2.wav\"");
+}

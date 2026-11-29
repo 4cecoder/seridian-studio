@@ -20,6 +20,8 @@ pub const UI_STATE_MAX_TRACKS = 8;
 pub const UI_STATE_NAME_CAPACITY = 64;
 pub const UI_STATE_TITLE_CAPACITY = 160;
 pub const UI_STATE_STATUS_CAPACITY = 256;
+pub const UI_STATE_PATH_CAPACITY = 1024;
+pub const UI_STATE_EXPORT_NAME_CAPACITY = 128;
 /// Eight tracks, a 127-byte device name and up to UI_STATE_MAX_NOTES piano roll notes need more than 4096.
 pub const UI_STATE_JSON_CAPACITY = 32768;
 pub const UI_STATE_DEVICE_CAPACITY = 128;
@@ -92,6 +94,11 @@ pub const UiView = extern struct {
     status: [UI_STATE_STATUS_CAPACITY]u8,
     /// 1 when the session has changes that were not saved (the header and the window title carry a dot, U15).
     dirty: c_int,
+    /// Where the Open and Save As choosers start (the folder holding the session folder; empty when unsaved), where
+    /// Export starts (the session folder), and the file name Export proposes (docs/QA.md U21).
+    chooser_folder: [UI_STATE_PATH_CAPACITY]u8,
+    export_folder: [UI_STATE_PATH_CAPACITY]u8,
+    export_name: [UI_STATE_EXPORT_NAME_CAPACITY]u8,
 };
 
 fn mixerModeName(mode: c_int) []const u8 {
@@ -241,6 +248,12 @@ pub export fn ui_state_format(state: ?*const UiState, buffer: [*c]u8, buffer_siz
     cursor_put(&cursor, ",\"status\":");
     cursor_put_json_string(&cursor, &s.view.status);
     cursor_printf(&cursor, ",\"dirty\":%s", .{yes_no(s.view.dirty)});
+    cursor_put(&cursor, ",\"chooser_folder\":");
+    cursor_put_json_string(&cursor, &s.view.chooser_folder);
+    cursor_put(&cursor, ",\"export_folder\":");
+    cursor_put_json_string(&cursor, &s.view.export_folder);
+    cursor_put(&cursor, ",\"export_name\":");
+    cursor_put_json_string(&cursor, &s.view.export_name);
     cursor_printf(&cursor, ",\"mixer\":%s,\"arrangement\":{\"empty_hint\":%s,\"midi_clips\":%d,\"preview_notes\":%d,\"seconds\":%.3f,\"preview_rebuilds\":%d},\"ruler\":{\"bar_seconds\":%.3f,\"beats_per_bar\":%d,\"beat_unit\":%d}", .{
         yes_no(s.view.mixer_shown),
         yes_no(s.view.empty_hint),

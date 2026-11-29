@@ -6,7 +6,7 @@
 # kills only the pid it started.
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
-#   tests: cli_times_out, status_bar, dirty_marker, view_is_saved, export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, mixer_modes, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
+#   tests: chooser_defaults, cli_times_out, status_bar, dirty_marker, view_is_saved, export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, mixer_modes, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
@@ -581,6 +581,18 @@ PY
     [ "$elapsed" -ge 4 ] && [ "$elapsed" -le 8 ] && pass "gave up after ${elapsed} s" || fail "gave up after ${elapsed} s"
 }
 
+test_chooser_defaults() {
+    echo "== file choosers start in the session's folder and Export proposes the session name (U21)"
+    local dir="$WORK/u21/sess2" got
+    "$CLI" save "$dir" >/dev/null 2>&1
+    got="$(wait_text '.view.chooser_folder' "$WORK/u21")" && pass "Open and Save As start beside the session: $got" || fail "chooser folder: '$got'"
+    got="$(wait_text '.view.export_folder' "$dir")" && pass "Export starts in the session folder" || fail "export folder: '$got'"
+    got="$(wait_text '.view.export_name' 'sess2.wav')" && pass "Export proposes $got" || fail "export name: '$got'"
+    "$CLI" open "$WORK/u21/sess2" >/dev/null 2>&1
+    cp -r "$dir" "$WORK/u21/other" && "$CLI" open "$WORK/u21/other" >/dev/null 2>&1
+    got="$(wait_text '.view.export_name' 'other.wav')" && pass "the proposal follows the session: $got" || fail "after open: '$got'"
+}
+
 test_title_follows_session() {
     echo "== the window title names the session after open and save as (L4)"
     local a="$WORK/l4/alpha" b="$WORK/l4/beta" got
@@ -808,7 +820,7 @@ test_meters_move_in_playback() {
     for t in 1 2 3 4 5 6 7 8; do "$CLI" clear "$t" >/dev/null 2>&1; done
 }
 
-ALL="meters_move_in_playback mixer_modes view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer status_bar dirty_marker cli_times_out"
+ALL="meters_move_in_playback mixer_modes view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer status_bar dirty_marker cli_times_out chooser_defaults"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"

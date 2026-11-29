@@ -13,6 +13,7 @@ const ui_state = @import("../ui_state.zig");
 const title_math = @import("../title_math.zig");
 const dirty_mod = @import("../dirty.zig");
 const prompt_math = @import("../prompt_math.zig");
+const dialog_math = @import("../dialog_math.zig");
 const window_input = @import("../window_input.zig");
 
 const app = &st.app;
@@ -125,6 +126,34 @@ pub fn session_name(buffer: *[title_math.max_name_bytes]u8) []const u8 {
         if (project_name != null) std.mem.span(@as([*:0]const u8, @ptrCast(project_name))) else "",
         if (folder != null) std.mem.span(@as([*:0]const u8, @ptrCast(folder))) else null,
     );
+}
+
+/// The folder the Open and Save As choosers start in, in `buffer`; null when the session has no folder, so Raven
+/// starts them in the last folder used (it remembers it), else the home folder.
+pub fn chooser_start_folder(buffer: *[ui_state.UI_STATE_PATH_CAPACITY]u8) [*c]const u8 {
+    const folder: [*c]const u8 = ext.project_get_folder_path();
+    if (folder == null) return null;
+    const start = dialog_math.startFolder(std.mem.span(@as([*:0]const u8, @ptrCast(folder)))) orelse return null;
+    if (start.len >= buffer.len) return null;
+    @memcpy(buffer[0..start.len], start);
+    buffer[start.len] = 0;
+    return buffer;
+}
+
+/// The session folder itself, in `buffer`, for the Export chooser; null when the session has none.
+pub fn export_start_folder(buffer: *[ui_state.UI_STATE_PATH_CAPACITY]u8) [*c]const u8 {
+    const folder: [*c]const u8 = ext.project_get_folder_path();
+    if (folder == null or folder[0] == 0 or libc.strlen(folder) >= buffer.len) return null;
+    _ = libc.snprintf(buffer, buffer.len, "%s", folder);
+    return buffer;
+}
+
+/// The file name Export proposes, in `buffer`: "<session name>.wav", or mix.wav for a session with no name.
+pub fn export_proposed_name(buffer: *[dialog_math.export_name_capacity]u8) [*c]const u8 {
+    var name_buffer: [title_math.max_name_bytes]u8 = undefined;
+    const name = session_name(&name_buffer);
+    const proposal = dialog_math.exportName(buffer, name, !std.mem.eql(u8, name, title_math.untitled));
+    return proposal.ptr;
 }
 
 /// What the header and title showed last: the dot appears and goes without a New, Open or Save.
@@ -440,6 +469,8 @@ pub fn choose_save_location() void {
     var dialog = std.mem.zeroes(raven.RFileDialogDesc);
     dialog.parent = app.window;
     dialog.title = "Choose where to create the session folder";
+    var start_buffer: [ui_state.UI_STATE_PATH_CAPACITY]u8 = undefined;
+    dialog.directory = chooser_start_folder(&start_buffer);
     dialog.flags = raven.R_FILE_DIALOG_RAVEN;
     app.modal_depth += 1;
     const folder = raven.Rfile_dialog_select_folder(&dialog);
@@ -482,7 +513,10 @@ pub fn export_wav() void {
     var dialog = std.mem.zeroes(raven.RFileDialogDesc);
     dialog.parent = app.window;
     dialog.title = "Export WAV";
-    dialog.file_name = "mix.wav";
+    var name_buffer: [dialog_math.export_name_capacity]u8 = undefined;
+    var start_buffer: [ui_state.UI_STATE_PATH_CAPACITY]u8 = undefined;
+    dialog.file_name = export_proposed_name(&name_buffer);
+    dialog.directory = export_start_folder(&start_buffer);
     dialog.filters = &filters;
     dialog.filter_count = 1;
     dialog.default_extension = "wav";
@@ -688,6 +722,8 @@ pub fn on_open_project(button: raven.Rid, user_data: ?*anyopaque) callconv(.c) v
     var dialog = std.mem.zeroes(raven.RFileDialogDesc);
     dialog.parent = app.window;
     dialog.title = "Open a Seridian Studio session folder";
+    var start_buffer: [ui_state.UI_STATE_PATH_CAPACITY]u8 = undefined;
+    dialog.directory = chooser_start_folder(&start_buffer);
     dialog.flags = raven.R_FILE_DIALOG_RAVEN;
     app.modal_depth += 1;
     const folder = raven.Rfile_dialog_select_folder(&dialog);
