@@ -104,3 +104,12 @@ Skipped on purpose: license tools and tweetnacl (dead, crypto), `viewport_opengl
 examples (they open windows), running `test_render` and the X11 `zig/tests` (window/GPU), deleting anything under
 `deprecated-c`, `deprecated/gtk` or the C originals (kept as the translation baseline). The standalone CMake build of
 `vendor/raven` still exists and still probes a C compiler through `project(LANGUAGES C)`; it is not used by Seridian.
+
+## Removed archives
+
+`vendor/raven/deprecated-c/` (the original C library), `deprecated/gtk/` (the old GTK4 UI) and
+`vendor/raven/tools/license/` (license tools of a paid edition that no longer exists) were deleted
+at the owner's request. They remain in git history: `git log --diff-filter=D --name-only` finds them,
+`git show <commit>^:<path>` restores a file. Mentions of these paths elsewhere in the docs and in
+comments of the Zig translations refer to that history. The standalone CMake `ravenc_c_oracle` check
+needed `deprecated-c/tools/ravenc/ravenc.c` and no longer has an oracle to compare against.
