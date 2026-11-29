@@ -28,7 +28,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
-            cmake ninja-build libx11-dev libvulkan1 mesa-vulkan-drivers \
+            libx11-dev libvulkan1 mesa-vulkan-drivers \
             libpulse-dev libpipewire-0.3-dev libasound2-dev xvfb
 
       - uses: mlugg/setup-zig@v2
@@ -84,9 +84,6 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
-
-      - name: Install dependencies
-        run: brew install cmake ninja
 
       - uses: mlugg/setup-zig@v2
         with:

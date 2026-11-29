@@ -12,13 +12,6 @@
 
 const std = @import("std");
 
-const c_flags = [_][]const u8{
-    "-std=c11",
-    "-D_GNU_SOURCE",
-    "-Wall",
-    "-Wextra",
-};
-
 const Ctx = struct {
     b: *std.Build,
     target: std.Build.ResolvedTarget,
@@ -47,7 +40,8 @@ pub fn build(b: *std.Build) void {
     const ctx: Ctx = .{ .b = b, .target = target, .optimize = optimize, .options = options, .is_macos = is_macos, .headless = headless };
 
     const engine = addEngineLib(ctx);
-    const ui = addUiLib(ctx, engine, addRavenBuild(ctx));
+    const raven_lib = addRavenLib(ctx);
+    const ui = addUiLib(ctx, engine, raven_lib);
     const exe = addExe(ctx, engine, ui);
     b.installArtifact(engine);
     b.installArtifact(ui);
@@ -71,6 +65,7 @@ pub fn build(b: *std.Build) void {
 
     addLibs(ctx, test_step);
     addSnippets(ctx, test_step);
+    addRavenTests(ctx, test_step);
 
     // `seridian` CLI: no audio or Raven dependencies, so it builds fast and runs
     // headless. Scripts and AI tools drive the app through it.
@@ -93,11 +88,9 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .link_libc = true,
     });
-    demo_mod.addLibraryPath(.{ .cwd_relative = ravenBuildDir(ctx) });
-    demo_mod.linkSystemLibrary("raven", .{});
+    demo_mod.addObjectFile(raven_lib.getEmittedBin());
     linkRavenPlatform(ctx, demo_mod);
     const demo = b.addExecutable(.{ .name = "uikit-demo", .root_module = demo_mod });
-    demo.step.dependOn(addRavenBuild(ctx));
     const demo_install = b.addInstallArtifact(demo, .{});
     b.step("uikit-demo", "Build the UI kit demo window").dependOn(&demo_install.step);
 
@@ -297,27 +290,96 @@ fn addEngineLib(ctx: Ctx) *std.Build.Step.Compile {
     });
 }
 
-/// Raven is a CMake-built native UI dependency. Keep its build output inside
-/// the ignored vendor tree so `zig build` stays self-contained.
-fn addRavenBuild(ctx: Ctx) *std.Build.Step {
+/// Raven (vendor/raven) is Zig: every source of the library is translated (vendor/raven/zig/ported.txt), so
+/// libraven.a is built here by Zig itself, with no CMake, Ninja or C compiler. The C ABI is unchanged: the
+/// archive exports the same symbols libraven.a always did (the C headers stay the contract, see docs/RAVEN_ZIG.md).
+fn addRavenLib(ctx: Ctx) *std.Build.Step.Compile {
     const b = ctx.b;
-    // The headless build uses its own CMake tree so it never clobbers the GUI build's cache.
-    const build_dir: []const u8 = if (ctx.headless) "vendor/raven/_build_headless" else "vendor/raven/_build";
-    const platform: []const u8 = if (ctx.headless) "-DRAVEN_PLATFORM=null" else "-DRAVEN_PLATFORM=auto";
-    const configure = b.addSystemCommand(&.{
-        "cmake",                      "-S",                                   "vendor/raven",               "-B",                                                    build_dir,                  "-G",                         "Ninja",
-        "-DCMAKE_BUILD_TYPE=Release",
-        // libraven.a is linked into the libdaw-ui shared library.
-        "-DCMAKE_POSITION_INDEPENDENT_CODE=ON", platform,                     "-DRAVEN_BACKEND_VULKAN=ON",                             "-DRAVEN_BUILD_SHARED=OFF", "-DRAVEN_BUILD_EXAMPLES=OFF", "-DRAVEN_BUILD_TESTS=OFF",
-        "-DRAVEN_BUILD_TOOLS=OFF",    "-DRAVEN_BUILD_WEB=OFF",                "-DRAVEN_WITH_STB_IMAGE=OFF",
-        // Raven's translated sources (vendor/raven/zig/ported.txt) are built with the zig that runs this build.
-        b.fmt("-DRAVEN_ZIG_EXECUTABLE={s}", .{b.graph.zig_exe}),
+    const os = ctx.target.result.os.tag;
+    const platform_null = ctx.headless or (os != .linux and os != .macos and os != .windows);
+    const config = b.addOptions();
+    config.addOption(bool, "platform_win32", !platform_null and os == .windows);
+    config.addOption(bool, "platform_x11", !platform_null and os == .linux);
+    config.addOption(bool, "platform_cocoa", !platform_null and os == .macos);
+    config.addOption(bool, "platform_null", platform_null);
+    config.addOption(bool, "backend_vulkan", true);
+    config.addOption(bool, "with_stb_image", false);
+    config.addOption(bool, "build_web", false);
+    config.addOption(bool, "paid", false);
+
+    // Raven always built ReleaseSafe (overflow and bounds checks trap) except for an explicit fast/small request.
+    const optimize: std.builtin.OptimizeMode = if (ctx.optimize == .debug) .safe else ctx.optimize;
+    const mod = b.createModule(.{
+        .root_source_file = b.path("vendor/raven/zig/src/lib_root.zig"),
+        .target = ctx.target,
+        .optimize = optimize,
+        .link_libc = true,
+        .pic = true,
+        // Zig would emit __zig_probe_stack for big frames; the archive does not carry the compiler runtime.
+        .stack_check = false,
     });
-    const build_raven = b.addSystemCommand(&.{
-        "cmake", "--build", build_dir, "--target", "raven", "--parallel",
+    mod.addImport("raven_config", config.createModule());
+    mod.addImport("raven", ravenApiModule(ctx));
+    const lib = b.addLibrary(.{
+        .name = if (ctx.headless) "raven-headless" else "raven",
+        .linkage = .static,
+        .root_module = mod,
     });
-    build_raven.step.dependOn(&configure.step);
-    return &build_raven.step;
+    lib.bundle_compiler_rt = false;
+    lib.bundle_ubsan_rt = false;
+    return lib;
+}
+
+/// Raven's own test programs (vendor/raven/tests/*.zig, translated from the C originals, same assertions), each
+/// linked with a headless libraven.a built here: no display, no GPU, no C compiler.
+///   zig build test-raven
+/// test_render (real Vulkan frames) and test_xmlc / test_xmlcpp (XML + C / C++ sources compiled by ravenc) are
+/// not part of it; see docs/RAVEN_ZIG.md.
+const raven_headless_tests = [_][]const u8{
+    "test_layout",    "test_widgets",     "test_xml",      "test_threads",      "test_memory",
+    "test_animation", "test_text_editor", "test_shell",    "test_dock_tearing", "test_editor_features",
+    "test_dialogs",   "test_themes",      "test_markdown", "test_tools",        "test_locale",
+};
+
+fn addRavenTests(ctx: Ctx, test_step: *std.Build.Step) void {
+    const b = ctx.b;
+    var hctx = ctx;
+    hctx.headless = true;
+    const raven_lib = addRavenLib(hctx);
+    const test_options = b.addOptions();
+    // The headless library is built without stb_image, so the tests must not expect a decoder.
+    test_options.addOption(bool, "no_image_decoder", true);
+    const optimize: std.builtin.OptimizeMode = if (ctx.optimize == .debug) .safe else ctx.optimize;
+    const step = b.step("test-raven", "Run Raven's own headless test programs (vendor/raven/tests, Zig)");
+    for (raven_headless_tests) |name| {
+        const mod = b.createModule(.{
+            .root_source_file = b.path(b.fmt("vendor/raven/tests/{s}.zig", .{name})),
+            .target = ctx.target,
+            .optimize = optimize,
+            .link_libc = true,
+            .pic = true,
+            .stack_check = false,
+        });
+        mod.addImport("raven", ravenApiModule(hctx));
+        mod.addImport("test_config", test_options.createModule());
+        // Each test exports C `main`, like the C original: compile it to an object and link it with the library.
+        const obj = b.addObject(.{ .name = name, .root_module = mod });
+        const link_mod = b.createModule(.{ .target = ctx.target, .optimize = optimize, .link_libc = true });
+        link_mod.addObjectFile(obj.getEmittedBin());
+        link_mod.addObjectFile(raven_lib.getEmittedBin());
+        for ([_][]const u8{ "pthread", "m", "dl" }) |lib| link_mod.linkSystemLibrary(lib, .{});
+        const exe = b.addExecutable(.{ .name = name, .root_module = link_mod });
+        step.dependOn(&b.addRunArtifact(exe).step);
+    }
+
+    // zig/src/lib_root.zig must import the same sources as zig/ported.txt (the list of the CMake build).
+    const root_check = b.createModule(.{
+        .root_source_file = b.path("vendor/raven/zig/lib_root_check.zig"),
+        .target = ctx.target,
+        .optimize = ctx.optimize,
+    });
+    step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = root_check })).step);
+    test_step.dependOn(step);
 }
 
 /// Limits shared by the CLI and the app's command socket (src/control_limits.zig).
@@ -329,7 +391,7 @@ fn controlLimitsModule(ctx: Ctx) *std.Build.Module {
     });
 }
 
-fn addUiLib(ctx: Ctx, engine: *std.Build.Step.Compile, raven_build: *std.Build.Step) *std.Build.Step.Compile {
+fn addUiLib(ctx: Ctx, engine: *std.Build.Step.Compile, raven_lib: *std.Build.Step.Compile) *std.Build.Step.Compile {
     const b = ctx.b;
     // The window is Zig (src/ui/zig/ui_lib.zig); Raven's public C API comes from its translated declarations.
     const mod = b.createModule(.{
@@ -380,7 +442,7 @@ fn addUiLib(ctx: Ctx, engine: *std.Build.Step.Compile, raven_build: *std.Build.S
     mod.linkLibrary(keymap_lib);
     // libraven.a is linked by file, not through a library search path: a search path
     // would be recorded as a relative RUNPATH entry in the shared library.
-    mod.addObjectFile(.{ .cwd_relative = b.fmt("{s}/libraven.a", .{ravenBuildDir(ctx)}) });
+    mod.addObjectFile(raven_lib.getEmittedBin());
     linkRavenPlatform(ctx, mod);
     linkShared(mod, engine);
     mod.addRPathSpecial(originPath(ctx, ""));
@@ -390,7 +452,6 @@ fn addUiLib(ctx: Ctx, engine: *std.Build.Step.Compile, raven_build: *std.Build.S
         .root_module = mod,
         .version = .{ .major = 0, .minor = 1, .patch = 0 },
     });
-    lib.step.dependOn(raven_build);
     return lib;
 }
 
@@ -429,10 +490,6 @@ fn addExe(ctx: Ctx, engine: *std.Build.Step.Compile, ui: *std.Build.Step.Compile
 /// ship; the binaries find each other through $ORIGIN instead.
 fn linkShared(mod: *std.Build.Module, lib: *std.Build.Step.Compile) void {
     mod.addObjectFile(lib.getEmittedBin());
-}
-
-fn ravenBuildDir(ctx: Ctx) []const u8 {
-    return if (ctx.headless) "vendor/raven/_build_headless" else "vendor/raven/_build";
 }
 
 fn linkRavenPlatform(ctx: Ctx, mod: *std.Build.Module) void {

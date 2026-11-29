@@ -48,7 +48,6 @@ src/widget/events.c
 src/widget/layout.c
 src/widget/anim.c
 src/widget/paint.c
-src/widget/watermark.c
 src/widget/widget.c
 src/widget/window.c
 src/widgets/border.c
