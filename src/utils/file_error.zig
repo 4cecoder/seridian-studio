@@ -21,6 +21,10 @@ pub fn describe(buf: []u8, err: anyerror) []const u8 {
         error.NameTooLong => "file name too long",
         error.PathAlreadyExists => "already exists",
         error.ProjectNotFound => "no project.daw in that folder",
+        error.ProjectEmpty => "project.daw is empty",
+        error.ProjectNotText => "project.daw is not a text file",
+        error.ProjectNoHeader => "project.daw has no [Project] section",
+        error.ProjectTooLarge => "project.daw is larger than 256 KB",
         error.DiskQuota => "disk quota exceeded",
         error.FileBusy => "file is busy",
         error.SymLinkLoop => "too many symbolic links",
@@ -58,6 +62,10 @@ test "describe: common causes in plain words" {
         .{ .err = error.PathAlreadyExists, .text = "already exists" },
         .{ .err = error.ProjectNotFound, .text = "no project.daw in that folder" },
         .{ .err = error.DiskQuota, .text = "disk quota exceeded" },
+        .{ .err = error.ProjectEmpty, .text = "project.daw is empty" },
+        .{ .err = error.ProjectNotText, .text = "project.daw is not a text file" },
+        .{ .err = error.ProjectNoHeader, .text = "project.daw has no [Project] section" },
+        .{ .err = error.ProjectTooLarge, .text = "project.daw is larger than 256 KB" },
         .{ .err = error.ExportTooLong, .text = "the session is longer than the 30 minute export limit" },
     };
     for (cases) |case| try std.testing.expectEqualStrings(case.text, describe(&buf, case.err));

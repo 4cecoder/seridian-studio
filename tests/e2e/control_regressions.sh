@@ -6,7 +6,7 @@
 # kills only the pid it started.
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
-#   tests: corrupt_midi_is_reported, right_card_follows_session, piano_roll_opens_on_notes, view_fits_content, chooser_defaults, cli_times_out, status_bar, dirty_marker, view_is_saved, export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, mixer_modes, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
+#   tests: corrupt_project_is_handled, corrupt_midi_is_reported, right_card_follows_session, piano_roll_opens_on_notes, view_fits_content, chooser_defaults, cli_times_out, status_bar, dirty_marker, view_is_saved, export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, mixer_modes, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
@@ -910,7 +910,62 @@ test_corrupt_midi_is_reported() {
 }
 
 
-ALL="corrupt_midi_is_reported meters_move_in_playback mixer_modes right_card_follows_session view_fits_content piano_roll_opens_on_notes view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer status_bar dirty_marker cli_times_out chooser_defaults"
+# Opens $2 (a folder with a damaged project.daw) with the session at 77 bpm. $1 names the case.
+# Refused: the reply is the error, and the session is still at 77. Otherwise: the reply says it loaded with problems.
+open_damaged() {
+    local name="$1" dir="$2" want="$3" out
+    "$CLI" bpm 77 >/dev/null 2>&1
+    out="$("$CLI" open "$dir" 2>&1)"
+    case "$want" in
+        refused:*)
+            [ "$out" = "error: could not open the session $dir: ${want#refused:}" ] && pass "$name: refused ('$out')" || fail "$name: refused with '${want#refused:}' (got '$out')"
+            wait_field .bpm 77 >/dev/null && pass "$name: the session in memory is untouched" || fail "$name: the session in memory changed (bpm $(state_field .bpm))"
+            case "$(state_field .view.status)" in "Could not open the session: ${want#refused:}") pass "$name: the status bar says why" ;; *) fail "$name: status bar '$(state_field .view.status)'" ;; esac ;;
+        *)
+            case "$out" in
+                "ok loaded with problems: "*"$want"*) pass "$name: loaded with problems ('$out')" ;;
+                *) fail "$name: wanted 'ok loaded with problems: ...$want...' (got '$out')" ;;
+            esac
+            case "$(state_field .view.status)" in "Loaded with problems: "*) pass "$name: the status bar says so" ;; *) fail "$name: status bar '$(state_field .view.status)'" ;; esac ;;
+    esac
+}
+
+test_corrupt_project_is_handled() {
+    echo "== a corrupt or cut project.daw is refused or loaded with problems, never half garbage (B14)"
+    local good="$WORK/b14good" dir t
+    "$CLI" bpm 133 >/dev/null; "$CLI" set 1 gain 0.2 >/dev/null
+    "$CLI" save "$good" >/dev/null || { fail "save"; return; }
+    # refused: nothing usable in the file
+    for t in empty junk text huge; do
+        dir="$WORK/b14$t"; cp -r "$good" "$dir"
+        case "$t" in
+            empty) : > "$dir/project.daw" ;;
+            junk) head -c 4000 /dev/urandom > "$dir/project.daw" ;;
+            text) printf 'hello\nworld = 1\n[Other]\nbpm = 90\n' > "$dir/project.daw" ;;
+            huge) head -c 300000 /dev/zero | tr '\0' '#' > "$dir/project.daw" ;;
+        esac
+    done
+    open_damaged "empty file" "$WORK/b14empty" "refused:project.daw is empty"
+    open_damaged "binary junk" "$WORK/b14junk" "refused:project.daw is not a text file"
+    open_damaged "text with no [Project]" "$WORK/b14text" "refused:project.daw has no [Project] section"
+    open_damaged "300 KB file" "$WORK/b14huge" "refused:project.daw is larger than 256 KB"
+    # loaded with problems: the valid part is used, the rest is named
+    dir="$WORK/b14cut"; cp -r "$good" "$dir"; head -c 600 "$good/project.daw" > "$dir/project.daw"
+    open_damaged "cut file" "$dir" "are missing"
+    wait_field .bpm 133 >/dev/null && pass "cut file: the bpm that was in the whole part is loaded" || fail "cut file: bpm $(state_field .bpm), wanted 133"
+    dir="$WORK/b14values"; cp -r "$good" "$dir"
+    sed -i -e 's/^bpm = .*/bpm = 1e30/' -e 's/^master_volume = .*/master_volume = lots/' -e 's/^volume = .*/volume = 99999999999/' "$dir/project.daw"
+    printf 'this is not a setting\n' >> "$dir/project.daw"
+    open_damaged "bad values" "$dir" "Project.bpm is not usable"
+    wait_field .bpm 120 >/dev/null && pass "bad values: the bpm is the default 120, not 1e30 or the old 77" || fail "bad values: bpm $(state_field .bpm), wanted 120"
+    dir="$WORK/b14keys"; cp -r "$good" "$dir"; printf '[Project]\nname = x\n' > "$dir/project.daw"
+    open_damaged "missing keys" "$dir" "bpm is missing"
+    # the app is still there and a whole session opens with a plain ok
+    [ "$("$CLI" open "$good" 2>&1)" = "ok" ] && pass "a whole session still opens with a plain ok" || fail "a whole session opens with a plain ok"
+    wait_field .bpm 133 >/dev/null && pass "and its bpm is back" || fail "bpm after the whole session $(state_field .bpm)"
+    "$CLI" set 1 gain 0.75 >/dev/null; "$CLI" bpm 120 >/dev/null
+}
+ALL="corrupt_project_is_handled corrupt_midi_is_reported meters_move_in_playback mixer_modes right_card_follows_session view_fits_content piano_roll_opens_on_notes view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer status_bar dirty_marker cli_times_out chooser_defaults"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"

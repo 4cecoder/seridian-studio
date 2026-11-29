@@ -47,6 +47,14 @@ const MAX_MIDI_NOTES = 200_000;
 /// Latest start or longest length of a note, in beats (the limit of the `note` command, src/control_limits.zig).
 const MAX_NOTE_BEAT: f64 = 1_000_000;
 const MAX_MIDI_VALUE = 127;
+/// Ranges a saved value must be in (the control socket and the mixer hold the same limits); outside them the value is damaged.
+const MIN_BPM: f32 = 20.0;
+const MAX_BPM: f32 = 300.0;
+const MIN_SAMPLE_RATE = 8000;
+const MAX_SAMPLE_RATE = 384000;
+const MAX_SECONDS: f64 = 10_000_000;
+const MAX_CLIP_GAIN: f32 = 16.0;
+const MAX_EFFECT_PARAMS = 16;
 
 /// Largest project.daw read or written: eight chains of effect parameters plus 32 automation lanes of 128 points.
 const MAX_PROJECT_FILE_BYTES = 262144;
@@ -250,21 +258,36 @@ fn writeAutomation(writer: *FixedBufferWriter, state: *const project_mod.Automat
     try writeLane(writer, "master_gain", &state.master_gain);
 }
 
-fn parseLane(lane: *project_mod.AutomationLaneState, value: []const u8) void {
+/// Reads `beat:value` points; the usable ones are kept, and a point that is not (or one past the 128th) makes the
+/// lane an error so it is reported.
+fn parseLane(lane: *project_mod.AutomationLaneState, value: []const u8) !void {
     lane.count = 0;
+    var skipped: usize = 0;
     var tokens = std.mem.tokenizeScalar(u8, value, ' ');
     while (tokens.next()) |token| {
-        if (lane.count >= project_mod.MAX_AUTOMATION_POINTS) return;
-        const colon = std.mem.indexOfScalar(u8, token, ':') orelse continue;
-        const beat = std.fmt.parseFloat(f64, token[0..colon]) catch continue;
-        const point_value = std.fmt.parseFloat(f32, token[colon + 1 ..]) catch continue;
-        if (!std.math.isFinite(beat) or !std.math.isFinite(point_value) or beat < 0) continue;
-        lane.points[lane.count] = .{ .beat = beat, .value = point_value };
+        const point = parsePoint(token) orelse {
+            skipped += 1;
+            continue;
+        };
+        if (lane.count >= project_mod.MAX_AUTOMATION_POINTS) {
+            skipped += 1;
+            continue;
+        }
+        lane.points[lane.count] = point;
         lane.count += 1;
     }
+    if (skipped > 0) return error.OutOfRange;
 }
 
-fn parseAutomationKey(project: *Project, key: []const u8, value: []const u8) void {
+fn parsePoint(token: []const u8) ?project_mod.AutomationPointState {
+    const colon = std.mem.indexOfScalar(u8, token, ':') orelse return null;
+    const beat = std.fmt.parseFloat(f64, token[0..colon]) catch return null;
+    const point_value = std.fmt.parseFloat(f32, token[colon + 1 ..]) catch return null;
+    if (!std.math.isFinite(beat) or !std.math.isFinite(point_value) or beat < 0) return null;
+    return .{ .beat = beat, .value = point_value };
+}
+
+fn parseAutomationKey(project: *Project, key: []const u8, value: []const u8) !void {
     if (std.mem.eql(u8, key, "master_gain")) return parseLane(&project.automation.master_gain, value);
     const prefixes = [_]struct { name: []const u8, lanes: *[project_mod.TRACK_COUNT]project_mod.AutomationLaneState }{
         .{ .name = "track_gain_", .lanes = &project.automation.track_gain },
@@ -273,9 +296,9 @@ fn parseAutomationKey(project: *Project, key: []const u8, value: []const u8) voi
     };
     for (prefixes) |prefix| {
         if (!std.mem.startsWith(u8, key, prefix.name)) continue;
-        const index = std.fmt.parseInt(usize, key[prefix.name.len..], 10) catch return;
-        if (index < project_mod.TRACK_COUNT) parseLane(&prefix.lanes[index], value);
-        return;
+        const index = try std.fmt.parseInt(usize, key[prefix.name.len..], 10);
+        if (index >= project_mod.TRACK_COUNT) return error.OutOfRange;
+        return parseLane(&prefix.lanes[index], value);
     }
 }
 
@@ -415,17 +438,20 @@ pub fn loadProjectReport(allocator: std.mem.Allocator, folder_path: []const u8, 
     };
     defer file.close(sys.io());
 
-    // Read file
+    // Read file: a file the writer could not have produced is refused, not cut.
     const stat = try file.stat(sys.io());
-    const file_size = @min(stat.size, MAX_PROJECT_FILE_BYTES);
-
+    if (stat.size > MAX_PROJECT_FILE_BYTES) return error.ProjectTooLarge;
     var content_buf: [MAX_PROJECT_FILE_BYTES]u8 = undefined;
     const bytes_read = try file.readPositionalAll(sys.io(), &content_buf, 0);
-    const content = content_buf[0..@min(bytes_read, file_size)];
+    const content = content_buf[0..bytes_read];
+    if (std.mem.trim(u8, content, " \t\r\n").len == 0) return error.ProjectEmpty;
+    if (std.mem.indexOfScalar(u8, content, 0) != null) return error.ProjectNotText;
 
-    // Parse INI
+    // Parse INI. Nothing outside `project` changes until the file is known to be a project file.
     var project = Project.init();
-    try parseProjectIni(&project, content);
+    const seen = parseProjectIniReport(&project, content, problems);
+    if (!seen.project) return error.ProjectNoHeader;
+    reportMissing(seen, problems);
 
     // Load MIDI data for each track
     loadMidiData(allocator, folder_path, problems);
@@ -509,12 +535,23 @@ fn addFileProblem(problems: *Problems, filename: []const u8, err: anyerror) void
     problems.add("{s}: {s}", .{ filename, file_error.describe(&cause_buf, err) });
 }
 
-/// Parse project INI content
-fn parseProjectIni(project: *Project, content: []const u8) !void {
+/// Which parts of `project.daw` were present, so a cut or foreign file can be told from a whole one.
+const Seen = struct {
+    project: bool = false,
+    bpm: bool = false,
+    master_volume: bool = false,
+    tracks: u8 = 0,
+};
+
+/// Parses `content` into `project`; every line or value that is not usable is named in `problems` and leaves the default.
+fn parseProjectIniReport(project: *Project, content: []const u8, problems: *Problems) Seen {
+    var seen = Seen{};
     var lines = std.mem.splitScalar(u8, content, '\n');
     var current_section: ?[]const u8 = null;
+    var line_number: usize = 0;
 
     while (lines.next()) |line| {
+        line_number += 1;
         const trimmed = std.mem.trim(u8, line, " \t\r");
 
         // Skip empty lines and comments
@@ -522,23 +559,104 @@ fn parseProjectIni(project: *Project, content: []const u8) !void {
 
         // Section header
         if (trimmed[0] == '[' and trimmed[trimmed.len - 1] == ']') {
-            current_section = trimmed[1 .. trimmed.len - 1];
+            const section = trimmed[1 .. trimmed.len - 1];
+            current_section = section;
+            if (std.mem.eql(u8, section, "Project")) seen.project = true;
+            if (trackSectionIndex(section)) |index| seen.tracks |= @as(u8, 1) << @intCast(index);
             continue;
         }
 
         // Key-value pair
         var kv = std.mem.splitScalar(u8, trimmed, '=');
         const key = std.mem.trim(u8, kv.next() orelse continue, " \t");
+        const has_value = std.mem.indexOfScalar(u8, trimmed, '=') != null;
+        if (!has_value or key.len == 0) {
+            problems.add("line {d} is not key = value", .{line_number});
+            continue;
+        }
         const value = std.mem.trim(u8, kv.rest(), " \t");
 
-        if (current_section) |section| {
-            parseKeyValue(project, section, key, value) catch |err| {
-                log.warn("Failed to parse {s}.{s}: {}", .{ section, key, err });
-            };
+        const section = current_section orelse {
+            problems.add("line {d} is outside a section", .{line_number});
+            continue;
+        };
+        if (std.mem.eql(u8, section, "Project")) {
+            if (std.mem.eql(u8, key, "bpm")) seen.bpm = true;
+            if (std.mem.eql(u8, key, "master_volume")) seen.master_volume = true;
         }
+        parseKeyValue(project, section, key, value) catch |err| {
+            log.warn("Failed to parse {s}.{s}: {}", .{ section, key, err });
+            problems.add("{s}.{s} is not usable", .{ section, key });
+        };
     }
     // A hand-edited or damaged signature (0, 99, 3/5) must not reach the ruler: 4/4 instead (docs/QA.md B36, B37).
     project.header.setTimeSig(project.header.time_sig_num, project.header.time_sig_den);
+    return seen;
+}
+
+/// The track a plain `[TrackN]` section is for, or null for any other section name.
+fn trackSectionIndex(section: []const u8) ?usize {
+    if (!std.mem.startsWith(u8, section, "Track")) return null;
+    const index = std.fmt.parseInt(usize, section["Track".len..], 10) catch return null;
+    return if (index < project_mod.TRACK_COUNT) index else null;
+}
+
+/// Names the parts a whole `project.daw` always has and this one lacks: the bpm and master volume keys and every track.
+fn reportMissing(seen: Seen, problems: *Problems) void {
+    if (!seen.bpm) problems.add("bpm is missing", .{});
+    if (!seen.master_volume) problems.add("master_volume is missing", .{});
+    var list: [48]u8 = undefined;
+    var used: usize = 0;
+    var missing: usize = 0;
+    var index: usize = 0;
+    while (index < project_mod.TRACK_COUNT) : (index += 1) {
+        if (seen.tracks & (@as(u8, 1) << @intCast(index)) != 0) continue;
+        missing += 1;
+        var last = index;
+        while (last + 1 < project_mod.TRACK_COUNT and seen.tracks & (@as(u8, 1) << @intCast(last + 1)) == 0) last += 1;
+        const sep: []const u8 = if (used > 0) ", " else "";
+        const piece = if (last > index)
+            std.fmt.bufPrint(list[used..], "{s}{d}-{d}", .{ sep, index + 1, last + 1 })
+        else
+            std.fmt.bufPrint(list[used..], "{s}{d}", .{ sep, index + 1 });
+        if (piece) |written| used += written.len else |_| break;
+        missing += last - index;
+        index = last;
+    }
+    if (missing == 0) return;
+    if (missing == 1) problems.add("track {s} is missing", .{list[0..used]}) else problems.add("tracks {s} are missing", .{list[0..used]});
+}
+
+/// Parse project INI content, for callers that do not need the report.
+fn parseProjectIni(project: *Project, content: []const u8) !void {
+    var problems = Problems{};
+    _ = parseProjectIniReport(project, content, &problems);
+}
+
+/// A decimal number inside lo..hi; anything else (text, nan, inf, too large) is an error, so the default stays.
+fn parseF32In(value: []const u8, lo: f32, hi: f32) !f32 {
+    const number = try std.fmt.parseFloat(f32, value);
+    if (!std.math.isFinite(number) or number < lo or number > hi) return error.OutOfRange;
+    return number;
+}
+
+fn parseF64In(value: []const u8, lo: f64, hi: f64) !f64 {
+    const number = try std.fmt.parseFloat(f64, value);
+    if (!std.math.isFinite(number) or number < lo or number > hi) return error.OutOfRange;
+    return number;
+}
+
+/// A whole number 0..max.
+fn parseCount(value: []const u8, max: usize) !u8 {
+    const number = try std.fmt.parseInt(u8, value, 10);
+    if (number > max) return error.OutOfRange;
+    return number;
+}
+
+fn parseSampleRate(value: []const u8) !u32 {
+    const rate = try std.fmt.parseInt(u32, value, 10);
+    if (rate < MIN_SAMPLE_RATE or rate > MAX_SAMPLE_RATE) return error.OutOfRange;
+    return rate;
 }
 
 /// "true" or "false"; null for anything else, so a damaged value leaves the default.
@@ -554,19 +672,19 @@ fn parseKeyValue(project: *Project, section: []const u8, key: []const u8, value:
         if (std.mem.eql(u8, key, "name")) {
             project.header.setName(value);
         } else if (std.mem.eql(u8, key, "bpm")) {
-            project.header.bpm = try std.fmt.parseFloat(f32, value);
+            project.header.bpm = try parseF32In(value, MIN_BPM, MAX_BPM);
         } else if (std.mem.eql(u8, key, "time_sig_num")) {
             project.header.time_sig_num = try std.fmt.parseInt(u8, value, 10);
         } else if (std.mem.eql(u8, key, "time_sig_den")) {
             project.header.time_sig_den = try std.fmt.parseInt(u8, value, 10);
         } else if (std.mem.eql(u8, key, "sample_rate")) {
-            project.header.sample_rate = try std.fmt.parseInt(u32, value, 10);
+            project.header.sample_rate = try parseSampleRate(value);
         } else if (std.mem.eql(u8, key, "master_volume")) {
-            project.header.master_volume = try std.fmt.parseFloat(f32, value);
+            project.header.master_volume = try parseF32In(value, 0.0, 1.0);
         } else if (std.mem.eql(u8, key, "loop_start")) {
-            project.header.loop_start = try std.fmt.parseFloat(f64, value);
+            project.header.loop_start = try parseF64In(value, 0.0, MAX_SECONDS);
         } else if (std.mem.eql(u8, key, "loop_end")) {
-            project.header.loop_end = try std.fmt.parseFloat(f64, value);
+            project.header.loop_end = try parseF64In(value, 0.0, MAX_SECONDS);
         } else if (std.mem.eql(u8, key, "mixer_shown")) {
             if (parseBool(value)) |shown| project.header.mixer_shown = shown;
         } else if (std.mem.eql(u8, key, "mixer_compact")) {
@@ -578,8 +696,7 @@ fn parseKeyValue(project: *Project, section: []const u8, key: []const u8, value:
     }
 
     if (std.mem.eql(u8, section, "Automation")) {
-        parseAutomationKey(project, key, value);
-        return;
+        return parseAutomationKey(project, key, value);
     }
 
     // Track sections (Track0, Track1, etc.)
@@ -596,9 +713,9 @@ fn parseKeyValue(project: *Project, section: []const u8, key: []const u8, value:
                 track.setName(project_mod.TrackState.default(track_idx).getName());
             }
         } else if (std.mem.eql(u8, key, "volume")) {
-            track.volume = try std.fmt.parseFloat(f32, value);
+            track.volume = try parseF32In(value, 0.0, project_mod.MAX_TRACK_GAIN);
         } else if (std.mem.eql(u8, key, "pan")) {
-            track.pan = try std.fmt.parseFloat(f32, value);
+            track.pan = try parseF32In(value, -1.0, 1.0);
         } else if (std.mem.eql(u8, key, "muted")) {
             track.muted = std.mem.eql(u8, value, "true");
         } else if (std.mem.eql(u8, key, "solo")) {
@@ -610,7 +727,7 @@ fn parseKeyValue(project: *Project, section: []const u8, key: []const u8, value:
         } else if (std.mem.eql(u8, key, "input_device")) {
             track.input_device = try std.fmt.parseInt(u8, value, 10);
         } else if (std.mem.eql(u8, key, "clip_count")) {
-            track.clip_count = try std.fmt.parseInt(u8, value, 10);
+            track.clip_count = try parseCount(value, project_mod.MAX_CLIPS);
         }
         return;
     }
@@ -634,7 +751,7 @@ fn parseKeyValue(project: *Project, section: []const u8, key: []const u8, value:
         };
 
         if (std.mem.eql(u8, key, "count")) {
-            chain.count = try std.fmt.parseInt(u8, value, 10);
+            chain.count = try parseCount(value, project_mod.MAX_EFFECTS);
         } else if (std.mem.eql(u8, key, "bypassed")) {
             chain.bypassed = std.mem.eql(u8, value, "true");
         } else if (std.mem.startsWith(u8, key, "effect")) {
@@ -666,13 +783,13 @@ fn parseKeyValue(project: *Project, section: []const u8, key: []const u8, value:
         } else if (std.mem.eql(u8, key, "color")) {
             clip.color = try std.fmt.parseInt(u32, value, 10);
         } else if (std.mem.eql(u8, key, "start_time")) {
-            clip.start_time = try std.fmt.parseFloat(f64, value);
+            clip.start_time = try parseF64In(value, 0.0, MAX_SECONDS);
         } else if (std.mem.eql(u8, key, "duration")) {
-            clip.duration = try std.fmt.parseFloat(f64, value);
+            clip.duration = try parseF64In(value, 0.0, MAX_SECONDS);
         } else if (std.mem.eql(u8, key, "source_offset")) {
-            clip.source_offset = try std.fmt.parseFloat(f64, value);
+            clip.source_offset = try parseF64In(value, 0.0, MAX_SECONDS);
         } else if (std.mem.eql(u8, key, "gain")) {
-            clip.gain = try std.fmt.parseFloat(f32, value);
+            clip.gain = try parseF32In(value, 0.0, MAX_CLIP_GAIN);
         } else if (std.mem.eql(u8, key, "muted")) {
             clip.muted = std.mem.eql(u8, value, "true");
         }
@@ -684,7 +801,7 @@ fn parseEffectParam(chain: *EffectsChainState, key_suffix: []const u8, value: []
     var parts = std.mem.splitScalar(u8, key_suffix, '_');
     const idx_str = parts.next() orelse return;
     const effect_idx = try std.fmt.parseInt(usize, idx_str, 10);
-    if (effect_idx >= project_mod.MAX_EFFECTS) return;
+    if (effect_idx >= project_mod.MAX_EFFECTS) return error.OutOfRange;
 
     const effect = &chain.effects[effect_idx];
     const field = parts.next() orelse return;
@@ -697,12 +814,11 @@ fn parseEffectParam(chain: *EffectsChainState, key_suffix: []const u8, value: []
         // "param" followed by "count" or index
         const rest = parts.next() orelse return;
         if (std.mem.eql(u8, rest, "count")) {
-            effect.param_count = try std.fmt.parseInt(u8, value, 10);
+            effect.param_count = try parseCount(value, MAX_EFFECT_PARAMS);
         } else {
             const param_idx = try std.fmt.parseInt(usize, rest, 10);
-            if (param_idx < 16) {
-                effect.params[param_idx] = try std.fmt.parseFloat(f32, value);
-            }
+            if (param_idx >= MAX_EFFECT_PARAMS) return error.OutOfRange;
+            effect.params[param_idx] = try parseF32In(value, -std.math.floatMax(f32), std.math.floatMax(f32));
         }
     }
 }
@@ -1006,6 +1122,113 @@ test "Problems joins what went wrong and cuts a long list" {
     try testing.expect(problems.text().len <= Problems.capacity);
     try testing.expect(std.mem.endsWith(u8, problems.text(), "..."));
     try testing.expectEqual(@as(usize, 42), problems.count);
+}
+
+test "project.daw lines and values that cannot be used are named and keep the default (B14)" {
+    const testing = std.testing;
+    const ini =
+        "[Project]\nbpm = 1e30\nmaster_volume = abc\ntime_sig_num = 300\nloop_end = nan\n" ++
+        "this line is not a pair\n" ++
+        "[Track0]\nvolume = 9\npan = -5\nclip_count = 255\ninstrument_type = 999\n" ++
+        "[Track0Effects]\ncount = 99\n" ++
+        "[Track1]\nvolume = 0.5\n";
+    var project = Project.init();
+    var problems = Problems{};
+    const seen = parseProjectIniReport(&project, ini, &problems);
+    const fresh = Project.init();
+    try testing.expect(seen.project);
+    try testing.expect(seen.bpm); // the key is there, its value is not usable
+    try testing.expectEqual(@as(u8, 0b11), seen.tracks);
+    try testing.expectEqual(fresh.header.bpm, project.header.bpm);
+    try testing.expectEqual(fresh.header.master_volume, project.header.master_volume);
+    try testing.expectEqual(fresh.tracks[0].volume, project.tracks[0].volume);
+    try testing.expectEqual(fresh.tracks[0].pan, project.tracks[0].pan);
+    try testing.expectEqual(@as(u8, 0), project.tracks[0].clip_count);
+    try testing.expectEqual(@as(u8, 0), project.tracks[0].effects_chain.count);
+    try testing.expectApproxEqAbs(@as(f32, 0.5), project.tracks[1].volume, 0.001);
+    try testing.expectEqual(@as(usize, 10), problems.count);
+    try testing.expect(std.mem.indexOf(u8, problems.text(), "bpm") != null);
+    try testing.expect(std.mem.indexOf(u8, problems.text(), "line 6") != null);
+}
+
+test "a whole project.daw parses without problems (B14)" {
+    const testing = std.testing;
+    var project = Project.init();
+    project.tracks[2].volume = 1.25;
+    var buffer: [MAX_PROJECT_FILE_BYTES]u8 = undefined;
+    var writer = FixedBufferWriter{ .buf = &buffer };
+    try writeProjectIni(&writer, &project);
+    var loaded = Project.init();
+    var problems = Problems{};
+    const seen = parseProjectIniReport(&loaded, writer.getWritten(), &problems);
+    try testing.expectEqualStrings("", problems.text());
+    try testing.expect(seen.project and seen.bpm and seen.master_volume);
+    try testing.expectEqual(@as(u8, 0xff), seen.tracks);
+    try testing.expectApproxEqAbs(@as(f32, 1.25), loaded.tracks[2].volume, 0.001);
+}
+
+test "an unusable project.daw is refused and the session in memory is untouched (B14)" {
+    const testing = std.testing;
+    const allocator = testing.allocator;
+    const dir = "persistence_b14_tmp";
+    try sys.makePath(dir);
+    defer std.Io.Dir.cwd().deleteTree(sys.io(), dir) catch {};
+    defer midi_clip_clear(0);
+
+    var big: [MAX_PROJECT_FILE_BYTES + 1]u8 = undefined;
+    @memset(&big, '#');
+    var junk: [3000]u8 = undefined;
+    var prng = std.Random.DefaultPrng.init(11);
+    prng.random().bytes(&junk);
+    const cases = [_]struct { data: []const u8, err: anyerror }{
+        .{ .data = "", .err = error.ProjectEmpty },
+        .{ .data = "\n\n  \n", .err = error.ProjectEmpty },
+        .{ .data = &junk, .err = error.ProjectNotText },
+        .{ .data = "[Project]\nname = x\x00y\n", .err = error.ProjectNotText },
+        .{ .data = "hello\nworld = 1\n[Other]\nbpm = 90\n", .err = error.ProjectNoHeader },
+        .{ .data = &big, .err = error.ProjectTooLarge },
+    };
+    for (cases) |case| {
+        midi_clip_clear(0);
+        try testing.expect(midi_clip_add_note(0, 0.0, 1.0, 60, 90) != 0); // the session in memory
+        try writeTestFile(dir, "project.daw", case.data);
+        var problems = Problems{};
+        try testing.expectError(case.err, loadProjectReport(allocator, dir, &problems));
+        try testing.expectEqual(@as(c_int, 1), midi_clip_get_note_count(0));
+    }
+}
+
+test "a cut or hand-damaged project.daw opens with what is valid and names the rest (B14)" {
+    const testing = std.testing;
+    const allocator = testing.allocator;
+    const dir = "persistence_b14b_tmp";
+    try sys.makePath(dir);
+    defer std.Io.Dir.cwd().deleteTree(sys.io(), dir) catch {};
+
+    var project = Project.init();
+    project.header.bpm = 99.0;
+    project.tracks[0].volume = 0.3;
+    var buffer: [MAX_PROJECT_FILE_BYTES]u8 = undefined;
+    var writer = FixedBufferWriter{ .buf = &buffer };
+    try writeProjectIni(&writer, &project);
+    const whole = writer.getWritten();
+
+    // cut in the middle of Track1: the header and track 0 are whole, tracks 2 to 7 are gone
+    const cut = std.mem.indexOf(u8, whole, "[Track1]") orelse return error.TestUnexpectedResult;
+    try writeTestFile(dir, "project.daw", whole[0 .. cut + 12]);
+    var problems = Problems{};
+    const loaded = try loadProjectReport(allocator, dir, &problems);
+    try testing.expectApproxEqAbs(@as(f32, 99.0), loaded.header.bpm, 0.01);
+    try testing.expectApproxEqAbs(@as(f32, 0.3), loaded.tracks[0].volume, 0.001);
+    try testing.expect(problems.count > 0);
+    try testing.expect(std.mem.indexOf(u8, problems.text(), "tracks 3-8 are missing") != null);
+
+    // only [Project] and no bpm: the header is not whole either
+    try writeTestFile(dir, "project.daw", "[Project]\nname = x\n");
+    var again = Problems{};
+    _ = try loadProjectReport(allocator, dir, &again);
+    try testing.expect(std.mem.indexOf(u8, again.text(), "bpm is missing") != null);
+    try testing.expect(std.mem.indexOf(u8, again.text(), "master_volume is missing") != null);
 }
 
 test "a track name read from project.daw follows the rules of set N name (B32)" {
