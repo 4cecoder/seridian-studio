@@ -6,7 +6,7 @@
 # kills only the pid it started.
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
-#   tests: status_bar, dirty_marker, view_is_saved, export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, mixer_modes, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
+#   tests: cli_times_out, status_bar, dirty_marker, view_is_saved, export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, mixer_modes, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
@@ -552,6 +552,35 @@ test_dirty_marker() {
     got="$(wait_text '.view.dirty' false)" && pass "open starts clean" || fail "after open: dirty '$got'"
 }
 
+test_cli_times_out() {
+    echo "== the CLI gives up after 5 s when the app does not answer (U22)"
+    local fake="$WORK/u22" server_pid err code start elapsed
+    mkdir -p "$fake" && chmod 700 "$fake"
+    python3 -I - "$fake/seridian.sock" <<'PY' &
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX)
+s.bind(sys.argv[1])
+s.listen(4)
+conns = []
+end = time.time() + 30
+s.settimeout(1)
+while time.time() < end:
+    try:
+        conns.append(s.accept()[0])
+    except socket.timeout:
+        pass
+PY
+    server_pid=$!
+    for _ in $(seq 1 25); do [ -S "$fake/seridian.sock" ] && break; sleep 0.2; done
+    start=$(date +%s)
+    err="$(XDG_RUNTIME_DIR="$fake" timeout 15 "$CLI" stop 2>&1 >/dev/null)"; code=$?
+    elapsed=$(( $(date +%s) - start ))
+    kill "$server_pid" 2>/dev/null; wait "$server_pid" 2>/dev/null
+    [ "$code" = "1" ] && pass "exit code 1 (not killed by the test's timeout)" || fail "exit code $code"
+    [ "$err" = "error: the app did not answer in 5 s; is a dialog open?" ] && pass "message: $err" || fail "message: '$err'"
+    [ "$elapsed" -ge 4 ] && [ "$elapsed" -le 8 ] && pass "gave up after ${elapsed} s" || fail "gave up after ${elapsed} s"
+}
+
 test_title_follows_session() {
     echo "== the window title names the session after open and save as (L4)"
     local a="$WORK/l4/alpha" b="$WORK/l4/beta" got
@@ -779,7 +808,7 @@ test_meters_move_in_playback() {
     for t in 1 2 3 4 5 6 7 8; do "$CLI" clear "$t" >/dev/null 2>&1; done
 }
 
-ALL="meters_move_in_playback mixer_modes view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer status_bar dirty_marker"
+ALL="meters_move_in_playback mixer_modes view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer status_bar dirty_marker cli_times_out"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"

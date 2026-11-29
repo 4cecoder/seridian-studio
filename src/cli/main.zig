@@ -723,6 +723,28 @@ fn usageFor(name: []const u8) []const u8 {
     return "seridian help";
 }
 
+/// How long the CLI waits for the app's reply before it gives up (docs/QA.md U22).
+const reply_timeout_ms = 5000;
+const reply_timeout_message = "error: the app did not answer in 5 s; is a dialog open?";
+
+/// Waits up to `reply_timeout_ms` for the app to send something on `handle` (or close it). False on a timeout.
+/// A poll error counts as "arrived": the read that follows reports it.
+fn replyArrives(handle: std.posix.fd_t) bool {
+    var fds = [1]std.c.pollfd{.{ .fd = handle, .events = std.c.POLL.IN, .revents = 0 }};
+    while (true) {
+        const ready = std.c.poll(&fds, 1, reply_timeout_ms);
+        if (ready > 0) return true;
+        if (ready == 0) return false;
+        if (std.posix.errno(ready) != .INTR) return true;
+    }
+}
+
+test "the reply timeout message says five seconds and names the likely cause (U22)" {
+    try std.testing.expect(std.mem.indexOf(u8, reply_timeout_message, "5 s") != null);
+    try std.testing.expect(std.mem.indexOf(u8, reply_timeout_message, "dialog") != null);
+    try std.testing.expectEqual(@as(c_int, 5000), reply_timeout_ms);
+}
+
 /// Validates the arguments, connects to the app's socket, sends one line and
 /// prints the one-line reply. "ok" exits 0; anything else is an error, exit 1.
 fn sendCommand(allocator: std.mem.Allocator, io: std.Io, env: *const Env, name: []const u8, requested_args: []const []const u8) !u8 {
@@ -781,6 +803,11 @@ fn sendCommand(allocator: std.mem.Allocator, io: std.Io, env: *const Env, name: 
         try printErr(io, "failed to send to the app\n", .{});
         return 1;
     };
+
+    if (!replyArrives(stream.socket.handle)) {
+        try printErr(io, "{s}\n", .{reply_timeout_message});
+        return 1;
+    }
 
     var read_buf: [max_reply_bytes]u8 = undefined;
     var reader = stream.reader(io, &read_buf);

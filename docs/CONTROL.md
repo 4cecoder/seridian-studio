@@ -252,6 +252,10 @@ CLI behaviour for the socket commands:
 - `app is not running` (exit 1) when nothing listens on the socket.
 - An `ok` or `ok DETAIL` reply is printed on stdout and exits 0. An `error: ...` reply is printed on stderr
   and exits 1.
+- The CLI never hangs: when the app sends no reply within 5 s it prints
+  `error: the app did not answer in 5 s; is a dialog open?` on stderr and exits 1. The app serves the socket from
+  its UI thread, so a file chooser or a prompt that is open holds every command until it is closed (`state` still
+  answers: it reads a file).
 
 ## State JSON
 
