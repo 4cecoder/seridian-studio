@@ -28,6 +28,13 @@ pub const Dirty = struct {
         self.last_signature = signature;
     }
 
+    /// A session was opened with `signature`. One that loaded with problems differs from its file (defaults stand in
+    /// for what was damaged), so it opens dirty: the close prompt fires and the damaged file is not replaced silently.
+    pub fn opened(self: *Dirty, signature: u64, had_problems: bool) void {
+        self.clear_on_save(signature);
+        if (had_problems) self.mark();
+    }
+
     /// Adopts `signature` as the reference without touching the dirty flag (startup, after a recovery restore).
     pub fn rebase(self: *Dirty, signature: u64) void {
         self.last_signature = signature;
@@ -148,4 +155,19 @@ test "needsPrompt: only when dirty" {
     try testing.expect(!needsPrompt(&d));
     d.mark();
     try testing.expect(needsPrompt(&d));
+}
+
+test "Dirty: a session opened with problems is dirty, a clean open is not (U31)" {
+    var d = Dirty{};
+    d.mark();
+    d.opened(5, false);
+    try testing.expect(!d.is_dirty());
+    try testing.expectEqual(@as(u64, 5), d.last_signature);
+    d.opened(6, true);
+    try testing.expect(d.is_dirty());
+    try testing.expect(needsPrompt(&d));
+    try testing.expect(!d.observe(6)); // the same signature does not clear it
+    try testing.expect(d.is_dirty());
+    d.clear_on_save(6);
+    try testing.expect(!d.is_dirty());
 }

@@ -574,6 +574,11 @@ pub fn open_session_folder(folder: [*c]const u8) c_int {
     if (ext.project_load(folder) != 0) return -1;
     refresh_after_load();
     autosave_reset_baseline();
+    const problems: [*c]const u8 = ext.project_last_load_problems();
+    if (problems[0] != 0) {
+        st.dirty.opened(st.autosave_baseline, true); // the file is damaged: the next Save would overwrite it
+        update_project_title();
+    }
     return 0;
 }
 
