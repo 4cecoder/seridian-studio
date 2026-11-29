@@ -736,7 +736,8 @@ pub fn on_open_project(button: raven.Rid, user_data: ?*anyopaque) callconv(.c) v
             return;
         }
         if (open_session_folder(folder) == 0) {
-            fns.set_status("Session opened");
+            const problems: [*c]const u8 = ext.project_last_load_problems();
+            if (problems[0] != 0) fns.set_status_failure("Loaded with problems", problems) else fns.set_status("Session opened");
         } else {
             fns.set_status_failure("Could not open this session", ext.project_last_error());
         }

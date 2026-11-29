@@ -396,6 +396,12 @@ pub fn control_open_session(argv: [*c][*c]u8, argc: c_int) [*c]const u8 {
         fns.set_status_failure("Could not open the session", engine_cause());
         return file_problem("could not open the session", argv[1], engine_cause());
     }
+    const problems: [*c]const u8 = ext.project_last_load_problems();
+    if (problems[0] != 0) {
+        fns.set_status_failure("Loaded with problems", problems);
+        _ = libc.snprintf(&st.control_ok_detail, st.control_ok_detail.len, "loaded with problems: %s", problems);
+        return null;
+    }
     fns.set_status("Session opened from the command socket");
     return null;
 }

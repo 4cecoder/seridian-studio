@@ -557,6 +557,14 @@ export fn project_save_as(folder_path: [*:0]const u8) callconv(.c) c_int {
     return 0;
 }
 
+var load_problems: [persistence.Problems.capacity:0]u8 = @splat(0);
+
+/// What the last `project_load` left out of a session that still opened ("midi_track2.bin: truncated"), or ""
+/// when it loaded without problems. NUL-terminated; valid until the next load.
+pub export fn project_last_load_problems() callconv(.c) [*:0]const u8 {
+    return &load_problems;
+}
+
 /// Load project from folder
 export fn project_load(folder_path: [*:0]const u8) callconv(.c) c_int {
     const allocator = g_allocator orelse return -1;
@@ -564,7 +572,9 @@ export fn project_load(folder_path: [*:0]const u8) callconv(.c) c_int {
     const path = std.mem.span(folder_path);
 
     // Load project
-    const loaded = persistence.loadProject(allocator, path) catch |err| {
+    load_problems[0] = 0;
+    var problems = persistence.Problems{};
+    const loaded = persistence.loadProjectReport(allocator, path, &problems) catch |err| {
         log.warn("Failed to load project: {}", .{err});
         file_error.record(err);
         return -1;
@@ -573,6 +583,9 @@ export fn project_load(folder_path: [*:0]const u8) callconv(.c) c_int {
     // Update project state
     project.* = loaded;
     project.clearDirty();
+    @memcpy(load_problems[0..problems.len], problems.text());
+    load_problems[problems.len] = 0;
+    if (problems.count > 0) log.warn("Session opened with problems: {s}", .{problems.text()});
 
     // Extract project name from folder path if current name is empty or "Untitled"
     const current_name = std.mem.sliceTo(&project.header.name, 0);
@@ -696,6 +709,28 @@ test "a failed save or open leaves its cause for the control socket" {
 
     try std.testing.expectEqual(@as(c_int, -1), project_load("/nonexistent-seridian-folder"));
     try std.testing.expectEqualStrings("no project.daw in that folder", std.mem.span(project_last_error()));
+}
+
+test "a session with a damaged track file opens and says what it left out (B13)" {
+    var allocator: std.mem.Allocator = std.testing.allocator;
+    try std.testing.expectEqual(@as(c_int, 0), project_init(@ptrCast(&allocator)));
+    defer project_deinit();
+
+    const dir = "project_c_api_b13_tmp";
+    try sys.makePath(dir);
+    defer std.Io.Dir.cwd().deleteTree(sys.io(), dir) catch {};
+    try std.testing.expectEqual(@as(c_int, 0), project_save_as(dir));
+    {
+        const file = try std.Io.Dir.cwd().createFile(sys.io(), dir ++ "/midi_track2.bin", .{});
+        defer file.close(sys.io());
+        try file.writeStreamingAll(sys.io(), "short");
+    }
+    try std.testing.expectEqual(@as(c_int, 0), project_load(dir));
+    try std.testing.expectEqualStrings("midi_track2.bin: truncated", std.mem.span(project_last_load_problems()));
+    // the next load starts clean
+    try std.testing.expectEqual(@as(c_int, 0), project_save_as(dir));
+    try std.testing.expectEqual(@as(c_int, 0), project_load(dir));
+    try std.testing.expectEqualStrings("", std.mem.span(project_last_load_problems()));
 }
 
 fn initTestEngine(allocator: std.mem.Allocator) !AudioEngine {

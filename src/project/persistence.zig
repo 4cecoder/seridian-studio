@@ -19,6 +19,7 @@ const EffectsChainState = project_mod.EffectsChainState;
 const EffectState = project_mod.EffectState;
 const ClipState = project_mod.ClipState;
 const xdg = @import("../config/xdg.zig");
+const file_error = @import("../utils/file_error.zig");
 
 const log = std.log.scoped(.project_persistence);
 
@@ -37,9 +38,15 @@ const TEMP_FILE = "project.daw.tmp";
 const MIDI_FILE_PREFIX = "midi_track";
 const MIDI_FILE_EXT = ".bin";
 /// Attempts to serialize a clip that is being edited while it is saved.
-/// Upper bound on one track file when loading (guards against absurd allocations).
-const MAX_MIDI_FILE_BYTES = 256 * 1024 * 1024;
 const MIDI_SERIALIZE_RETRIES = 4;
+/// One note in a track file: start (f64), length (f64), pitch, velocity, muted; the file starts with the clip start and length (f64 each).
+const MIDI_NOTE_BYTES = 19;
+const MIDI_HEADER_BYTES = 16;
+/// Most notes one track file may hold (a larger file is damaged, and loading it would stall the app).
+const MAX_MIDI_NOTES = 200_000;
+/// Latest start or longest length of a note, in beats (the limit of the `note` command, src/control_limits.zig).
+const MAX_NOTE_BEAT: f64 = 1_000_000;
+const MAX_MIDI_VALUE = 127;
 
 /// Largest project.daw read or written: eight chains of effect parameters plus 32 automation lanes of 128 points.
 const MAX_PROJECT_FILE_BYTES = 262144;
@@ -329,8 +336,73 @@ fn writeClip(writer: *FixedBufferWriter, track_idx: usize, clip_idx: usize, clip
 // Load Project
 // =============================================================================
 
+/// What was wrong in a session that still opened, as one line ("midi_track3.bin: truncated, bpm: not a number").
+/// Kept in a fixed buffer: loading must not allocate for this. The line is cut (with "...") when it is full.
+pub const Problems = struct {
+    pub const capacity = 160;
+
+    buf: [capacity]u8 = undefined,
+    len: usize = 0,
+    count: usize = 0,
+    cut: bool = false,
+
+    /// Adds one problem; problems are separated by ", ".
+    pub fn add(self: *Problems, comptime fmt: []const u8, args: anytype) void {
+        self.count += 1;
+        if (self.cut) return;
+        var piece_buf: [96]u8 = undefined;
+        const piece = std.fmt.bufPrint(&piece_buf, fmt, args) catch "...";
+        const separator: []const u8 = if (self.len > 0) ", " else "";
+        if (self.len + separator.len + piece.len > capacity - 3) {
+            @memcpy(self.buf[self.len..][0..3], "...");
+            self.len += 3;
+            self.cut = true;
+            return;
+        }
+        @memcpy(self.buf[self.len..][0..separator.len], separator);
+        self.len += separator.len;
+        @memcpy(self.buf[self.len..][0..piece.len], piece);
+        self.len += piece.len;
+    }
+
+    /// The problems so far; empty when the session loaded cleanly.
+    pub fn text(self: *const Problems) []const u8 {
+        return self.buf[0..self.len];
+    }
+};
+
+/// Why a `midi_trackN.bin` cannot be used, or null when every byte is valid. Checks the whole file before any
+/// note is loaded: a file that is cut, the wrong size or holds impossible values is not loaded at all.
+fn validateMidi(data: []const u8) ?[]const u8 {
+    if (data.len == 0) return "empty";
+    if (data.len < MIDI_HEADER_BYTES or (data.len - MIDI_HEADER_BYTES) % MIDI_NOTE_BYTES != 0) return "truncated";
+    const clip_start = std.mem.bytesToValue(f64, data[0..8]);
+    const clip_length = std.mem.bytesToValue(f64, data[8..16]);
+    if (!std.math.isFinite(clip_start) or !std.math.isFinite(clip_length) or clip_start < 0 or clip_length < 0) {
+        return "the clip header is damaged";
+    }
+    if ((data.len - MIDI_HEADER_BYTES) / MIDI_NOTE_BYTES > MAX_MIDI_NOTES) return "has too many notes";
+    var pos: usize = MIDI_HEADER_BYTES;
+    while (pos < data.len) : (pos += MIDI_NOTE_BYTES) {
+        const start = std.mem.bytesToValue(f64, data[pos..][0..8]);
+        const length = std.mem.bytesToValue(f64, data[pos + 8 ..][0..8]);
+        if (!std.math.isFinite(start) or start < 0 or start > MAX_NOTE_BEAT) return "a note starts at a bad position";
+        if (!std.math.isFinite(length) or length <= 0 or length > MAX_NOTE_BEAT) return "a note has a bad length";
+        if (data[pos + 16] > MAX_MIDI_VALUE) return "a note has a pitch above 127";
+        if (data[pos + 17] > MAX_MIDI_VALUE) return "a note has a velocity above 127";
+        if (data[pos + 18] > 1) return "a note has a bad muted flag";
+    }
+    return null;
+}
+
 /// Load project from folder
 pub fn loadProject(allocator: std.mem.Allocator, folder_path: []const u8) !Project {
+    var problems = Problems{};
+    return loadProjectReport(allocator, folder_path, &problems);
+}
+
+/// Like `loadProject`, and says in `problems` what was left out of a session that opened.
+pub fn loadProjectReport(allocator: std.mem.Allocator, folder_path: []const u8, problems: *Problems) !Project {
     const file_path = try std.fs.path.join(allocator, &[_][]const u8{ folder_path, PROJECT_FILE });
     defer allocator.free(file_path);
 
@@ -356,67 +428,85 @@ pub fn loadProject(allocator: std.mem.Allocator, folder_path: []const u8) !Proje
     try parseProjectIni(&project, content);
 
     // Load MIDI data for each track
-    loadMidiData(allocator, folder_path) catch |err| {
-        log.warn("Failed to load MIDI data: {}", .{err});
-    };
+    loadMidiData(allocator, folder_path, problems);
 
     log.info("Project loaded: {s}", .{file_path});
     return project;
 }
 
-/// Load MIDI data for all tracks
-fn loadMidiData(allocator: std.mem.Allocator, folder_path: []const u8) !void {
+/// Reads and checks every `midi_trackN.bin` first, then replaces the notes of all tracks: a damaged file leaves
+/// its track empty and is named in `problems`; it is never partly loaded.
+fn loadMidiData(allocator: std.mem.Allocator, folder_path: []const u8, problems: *Problems) void {
+    var staged: [project_mod.TRACK_COUNT]?[]u8 = @splat(null);
+    defer for (staged) |maybe| if (maybe) |data| allocator.free(data);
+
+    for (0..project_mod.TRACK_COUNT) |track_idx| {
+        var filename_buf: [64]u8 = undefined;
+        const filename = std.fmt.bufPrint(&filename_buf, "{s}{d}{s}", .{ MIDI_FILE_PREFIX, track_idx, MIDI_FILE_EXT }) catch continue;
+        const midi_path = std.fs.path.join(allocator, &[_][]const u8{ folder_path, filename }) catch {
+            problems.add("{s}: out of memory", .{filename});
+            continue;
+        };
+        defer allocator.free(midi_path);
+        staged[track_idx] = readMidiFile(allocator, midi_path, filename, problems);
+    }
+
+    // Everything is valid from here on: replace the previous session's notes.
     for (0..project_mod.TRACK_COUNT) |track_idx| {
         const track: c_int = @intCast(track_idx);
-
-        // Clear existing MIDI data first
         midi_clip_clear(track);
-
-        // Build filename: midi_track0.bin, midi_track1.bin, etc.
-        var filename_buf: [64]u8 = undefined;
-        const filename = std.fmt.bufPrint(&filename_buf, "{s}{d}{s}", .{
-            MIDI_FILE_PREFIX,
-            track_idx,
-            MIDI_FILE_EXT,
-        }) catch continue;
-
-        const midi_path = std.fs.path.join(allocator, &[_][]const u8{ folder_path, filename }) catch continue;
-        defer allocator.free(midi_path);
-
-        // Try to open MIDI file
-        const midi_file = std.Io.Dir.cwd().openFile(sys.io(), midi_path, .{}) catch |err| {
-            if (err != error.FileNotFound) {
-                log.warn("Failed to open MIDI file {s}: {}", .{ midi_path, err });
-            }
-            continue;
-        };
-        defer midi_file.close(sys.io());
-
-        // Read MIDI file: the buffer is sized from the file, so no clip is cut.
-        const stat = midi_file.stat(sys.io()) catch continue;
-        if (stat.size == 0 or stat.size > MAX_MIDI_FILE_BYTES) {
-            if (stat.size != 0) log.warn("MIDI file {s} is too large ({} bytes)", .{ midi_path, stat.size });
-            continue;
-        }
-        const midi_buffer = allocator.alloc(u8, @intCast(stat.size)) catch |err| {
-            log.warn("Failed to allocate MIDI buffer for {s}: {}", .{ midi_path, err });
-            continue;
-        };
-        defer allocator.free(midi_buffer);
-
-        const bytes_read = midi_file.readPositionalAll(sys.io(), midi_buffer, 0) catch |err| {
-            log.warn("Failed to read MIDI file {s}: {}", .{ midi_path, err });
-            continue;
-        };
-
-        if (bytes_read == 0) continue;
-
-        // Deserialize MIDI data
-        const note_count = midi_clip_deserialize(track, midi_buffer.ptr, @intCast(bytes_read));
-        if (note_count > 0) {
-            log.info("Loaded {} MIDI notes for track {} from {s}", .{ note_count, track_idx, midi_path });
+        const data = staged[track_idx] orelse continue;
+        const note_count = midi_clip_deserialize(track, data.ptr, @intCast(data.len));
+        if (note_count < 0) {
+            problems.add("{s}{d}{s}: could not be loaded", .{ MIDI_FILE_PREFIX, track_idx, MIDI_FILE_EXT });
+        } else {
+            log.info("Loaded {} MIDI notes for track {}", .{ note_count, track_idx });
         }
     }
+}
+
+/// The bytes of one track file when they pass `validateMidi`, else null (and a line in `problems`).
+/// A file that does not exist is not a problem: the track has no notes.
+fn readMidiFile(allocator: std.mem.Allocator, path: []const u8, filename: []const u8, problems: *Problems) ?[]u8 {
+    const file = std.Io.Dir.cwd().openFile(sys.io(), path, .{}) catch |err| {
+        if (err != error.FileNotFound) addFileProblem(problems, filename, err);
+        return null;
+    };
+    defer file.close(sys.io());
+    const stat = file.stat(sys.io()) catch |err| {
+        addFileProblem(problems, filename, err);
+        return null;
+    };
+    if (stat.size > MIDI_HEADER_BYTES + MAX_MIDI_NOTES * MIDI_NOTE_BYTES) {
+        problems.add("{s}: has too many notes", .{filename});
+        return null;
+    }
+    const buffer = allocator.alloc(u8, @intCast(stat.size)) catch {
+        problems.add("{s}: out of memory", .{filename});
+        return null;
+    };
+    const bytes_read = file.readPositionalAll(sys.io(), buffer, 0) catch |err| {
+        allocator.free(buffer);
+        addFileProblem(problems, filename, err);
+        return null;
+    };
+    if (bytes_read != buffer.len) {
+        allocator.free(buffer);
+        problems.add("{s}: truncated", .{filename});
+        return null;
+    }
+    if (validateMidi(buffer)) |reason| {
+        allocator.free(buffer);
+        problems.add("{s}: {s}", .{ filename, reason });
+        return null;
+    }
+    return buffer;
+}
+
+/// Adds "<file>: <cause in plain words>" for a file error.
+fn addFileProblem(problems: *Problems, filename: []const u8, err: anyerror) void {
+    var cause_buf: [file_error.capacity]u8 = undefined;
+    problems.add("{s}: {s}", .{ filename, file_error.describe(&cause_buf, err) });
 }
 
 /// Parse project INI content
@@ -811,6 +901,111 @@ test "save keeps a track whose MIDI exceeds 32 KB and reports a track that canno
     try sys.makePath(blocked ++ "/midi_track7.bin");
     defer std.Io.Dir.cwd().deleteTree(sys.io(), blocked) catch {};
     try testing.expect(std.meta.isError(saveProject(allocator, &project, blocked)));
+}
+
+fn writeTestFile(dir: []const u8, name: []const u8, data: []const u8) !void {
+    var path_buf: [256]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buf, "{s}/{s}", .{ dir, name });
+    const file = try std.Io.Dir.cwd().createFile(sys.io(), path, .{});
+    defer file.close(sys.io());
+    try file.writeStreamingAll(sys.io(), data);
+}
+
+fn midiBytes(buf: []u8, notes: []const [3]u8) []const u8 {
+    // header: clip start 0.0, clip duration 4.0; then per note start k, duration 1.0, pitch, velocity, muted
+    var w = FixedBufferWriter{ .buf = buf };
+    const head = [_]f64{ 0.0, 4.0 };
+    w.writeAll(std.mem.asBytes(&head)) catch unreachable;
+    for (notes, 0..) |n, k| {
+        const nums = [_]f64{ @floatFromInt(k), 1.0 };
+        w.writeAll(std.mem.asBytes(&nums)) catch unreachable;
+        w.writeAll(&n) catch unreachable;
+    }
+    return w.getWritten();
+}
+
+test "validateMidi accepts what save writes and names why a file is unusable (B13)" {
+    const testing = std.testing;
+    var buf: [256]u8 = undefined;
+    const good = midiBytes(&buf, &.{ .{ 60, 100, 0 }, .{ 64, 90, 1 } });
+    try testing.expect(validateMidi(good) == null);
+    try testing.expect(validateMidi(good[0..16]) == null); // a clip with no notes
+    try testing.expectEqualStrings("empty", validateMidi("").?);
+    try testing.expectEqualStrings("truncated", validateMidi(good[0..15]).?);
+    try testing.expectEqualStrings("truncated", validateMidi(good[0 .. good.len - 3]).?);
+    try testing.expectEqualStrings("truncated", validateMidi(good[0..100 -| 60]).?);
+    // impossible values: pitch and velocity above 127, a muted flag that is not 0 or 1
+    var bad: [256]u8 = undefined;
+    @memcpy(bad[0..good.len], good);
+    bad[16 + 16] = 200;
+    try testing.expectEqualStrings("a note has a pitch above 127", validateMidi(bad[0..good.len]).?);
+    bad[16 + 16] = 60;
+    bad[16 + 17] = 128;
+    try testing.expectEqualStrings("a note has a velocity above 127", validateMidi(bad[0..good.len]).?);
+    bad[16 + 17] = 100;
+    bad[16 + 18] = 7;
+    try testing.expectEqualStrings("a note has a bad muted flag", validateMidi(bad[0..good.len]).?);
+    bad[16 + 18] = 0;
+    const nan = std.math.nan(f64);
+    @memcpy(bad[16..24], std.mem.asBytes(&nan));
+    try testing.expectEqualStrings("a note starts at a bad position", validateMidi(bad[0..good.len]).?);
+    const huge: f64 = 1e300;
+    @memcpy(bad[16..24], std.mem.asBytes(&huge));
+    try testing.expectEqualStrings("a note starts at a bad position", validateMidi(bad[0..good.len]).?);
+    @memcpy(bad[16..24], std.mem.asBytes(&@as(f64, 0.0)));
+    @memcpy(bad[24..32], std.mem.asBytes(&@as(f64, 0.0)));
+    try testing.expectEqualStrings("a note has a bad length", validateMidi(bad[0..good.len]).?);
+    @memcpy(bad[0..8], std.mem.asBytes(&nan));
+    try testing.expectEqualStrings("the clip header is damaged", validateMidi(bad[0..good.len]).?);
+}
+
+test "a damaged midi_trackN.bin is left out, named, and never half loaded (B13)" {
+    const testing = std.testing;
+    const allocator = testing.allocator;
+    const dir = "persistence_b13_tmp";
+    try sys.makePath(dir);
+    defer std.Io.Dir.cwd().deleteTree(sys.io(), dir) catch {};
+
+    var project = Project.init();
+    try saveProject(allocator, &project, dir);
+    var buf: [256]u8 = undefined;
+    const good = midiBytes(&buf, &.{ .{ 60, 100, 0 }, .{ 64, 90, 0 }, .{ 67, 80, 0 } });
+    try writeTestFile(dir, "midi_track0.bin", good); // valid
+    try writeTestFile(dir, "midi_track1.bin", good[0..100 -| 40]); // truncated
+    var junk: [4000]u8 = undefined;
+    var prng = std.Random.DefaultPrng.init(7);
+    prng.random().bytes(&junk);
+    try writeTestFile(dir, "midi_track2.bin", &junk); // random bytes
+    try writeTestFile(dir, "midi_track3.bin", ""); // empty
+
+    midi_clip_clear(1);
+    defer for (0..4) |t| midi_clip_clear(@intCast(t));
+    try testing.expect(midi_clip_add_note(1, 0.0, 1.0, 50, 90) != 0); // the old session's note
+    var problems = Problems{};
+    _ = try loadProjectReport(allocator, dir, &problems);
+
+    try testing.expectEqual(@as(c_int, 3), midi_clip_get_note_count(0));
+    try testing.expectEqual(@as(c_int, 0), midi_clip_get_note_count(1));
+    try testing.expectEqual(@as(c_int, 0), midi_clip_get_note_count(2));
+    try testing.expectEqual(@as(c_int, 0), midi_clip_get_note_count(3));
+    try testing.expectEqual(@as(usize, 3), problems.count);
+    try testing.expect(std.mem.indexOf(u8, problems.text(), "midi_track1.bin") != null);
+    try testing.expect(std.mem.indexOf(u8, problems.text(), "midi_track2.bin") != null);
+    try testing.expect(std.mem.indexOf(u8, problems.text(), "midi_track3.bin: empty") != null);
+}
+
+test "Problems joins what went wrong and cuts a long list" {
+    const testing = std.testing;
+    var problems = Problems{};
+    try testing.expectEqualStrings("", problems.text());
+    problems.add("{s}: truncated", .{"a.bin"});
+    problems.add("bpm", .{});
+    try testing.expectEqualStrings("a.bin: truncated, bpm", problems.text());
+    try testing.expectEqual(@as(usize, 2), problems.count);
+    for (0..40) |k| problems.add("problem number {d}", .{k});
+    try testing.expect(problems.text().len <= Problems.capacity);
+    try testing.expect(std.mem.endsWith(u8, problems.text(), "..."));
+    try testing.expectEqual(@as(usize, 42), problems.count);
 }
 
 test "a track name read from project.daw follows the rules of set N name (B32)" {

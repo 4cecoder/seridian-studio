@@ -521,4 +521,4 @@ pub const AUTO_MASTER_GAIN: c_int = 3;
 pub const CONTROL_PATH_MAX = CONTROL_LINE_CAPACITY - 8;
 
 /// Extra text for the next "ok" reply, such as the export peak. Empty when there is none.
-pub var control_ok_detail: [48]u8 = std.mem.zeroes([48]u8);
+pub var control_ok_detail: [200]u8 = std.mem.zeroes([200]u8);
