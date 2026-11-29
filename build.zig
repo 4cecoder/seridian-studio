@@ -372,6 +372,25 @@ fn addRavenTests(ctx: Ctx, test_step: *std.Build.Step) void {
         step.dependOn(&b.addRunArtifact(exe).step);
     }
 
+    // The fonts embedded in the library are the TTF files of third_party they were generated from.
+    const font_mod = b.createModule(.{
+        .root_source_file = b.path("vendor/raven/zig/tools/verify_data.zig"),
+        .target = ctx.target,
+        .optimize = optimize,
+        .link_libc = true,
+        .pic = true,
+        .stack_check = false,
+    });
+    const font_obj = b.addObject(.{ .name = "verify_data", .root_module = font_mod });
+    const font_link = b.createModule(.{ .target = ctx.target, .optimize = optimize, .link_libc = true });
+    font_link.addObjectFile(font_obj.getEmittedBin());
+    font_link.addObjectFile(raven_lib.getEmittedBin());
+    for ([_][]const u8{ "pthread", "m", "dl" }) |lib| font_link.linkSystemLibrary(lib, .{});
+    const font_run = b.addRunArtifact(b.addExecutable(.{ .name = "verify_data", .root_module = font_link }));
+    font_run.addFileArg(b.path("vendor/raven/third_party/roboto/Roboto-Regular-subset.ttf"));
+    font_run.addFileArg(b.path("vendor/raven/third_party/roboto-mono/RobotoMono-Regular-subset.ttf"));
+    step.dependOn(&font_run.step);
+
     // zig/src/lib_root.zig must import the same sources as zig/ported.txt (the list of the CMake build).
     const root_check = b.createModule(.{
         .root_source_file = b.path("vendor/raven/zig/lib_root_check.zig"),

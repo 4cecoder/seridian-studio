@@ -60,7 +60,7 @@ while [ $# -gt 0 ]; do
 	shift
 done
 
-for tool in cmake ninja zig cc python3; do
+for tool in cmake ninja zig python3; do
 	command -v "$tool" >/dev/null 2>&1 || { echo "check.sh: '$tool' not found in PATH" >&2; exit 2; }
 done
 
@@ -162,7 +162,7 @@ fi
 step "3. public type layout (C vs Zig)"
 LAY="$BUILD/layout"
 mkdir -p "$LAY"
-if cc -I "$RAVEN/include" "$ZIGDIR/layout/layout.c" -o "$LAY/layout_c" >"$LAY/cc.log" 2>&1 \
+if zig cc -I "$RAVEN/include" "$ZIGDIR/layout/layout.c" -o "$LAY/layout_c" >"$LAY/cc.log" 2>&1 \
 	&& "$LAY/layout_c" > "$LAY/c.txt" 2>>"$LAY/cc.log" \
 	&& ( cd "$ZIGDIR" && zig run --dep raven -Mroot=layout/layout.zig -Mraven=src/raven/raven.zig --cache-dir "$LAY/cache" ) > "$LAY/zig.txt" 2>"$LAY/zig.err" </dev/null; then
 	if diff "$LAY/c.txt" "$LAY/zig.txt" > "$LAY/diff.txt"; then
@@ -181,7 +181,7 @@ step "3b. system types (C vs std.c)"
 # layout checks were removed: the Zig header units are the only definition of those types.)
 CL="$BUILD/layout_system"
 mkdir -p "$CL"
-if cc "$ZIGDIR/layout/system_layout.c" -o "$CL/layout_c" >"$CL/cc.log" 2>&1 \
+if zig cc "$ZIGDIR/layout/system_layout.c" -o "$CL/layout_c" >"$CL/cc.log" 2>&1 \
 	&& "$CL/layout_c" > "$CL/c.txt" 2>>"$CL/cc.log" \
 	&& ( cd "$ZIGDIR" && zig run -lc -Mroot=layout/system_layout.zig --cache-dir "$CL/cache" ) > "$CL/zig.txt" 2>"$CL/zig.err" </dev/null; then
 	if diff "$CL/c.txt" "$CL/zig.txt" > "$CL/diff.txt"; then
@@ -201,10 +201,11 @@ FONTFRAMEWORKS=()
 [ "$OS" = Darwin ] && FONTFRAMEWORKS=(-framework AppKit -framework QuartzCore -framework Metal)
 # Linux: the Zig objects call libm (pow, fmod, sinf...); the C side needs pthread and dl (CMakeLists.txt)
 [ "$OS" = Linux ] && FONTFRAMEWORKS=(-lX11 -lm -lpthread -ldl)
-if cc "${FONTFRAMEWORKS[@]}" "$ZIGDIR/tools/verify_data.c" "$LIB/libraven.a" -o "$BUILD/verify_data" >"$BUILD/verify_data.log" 2>&1 \
-	&& "$BUILD/verify_data" "$BUILD/default.ttf" "$BUILD/mono.ttf" \
-	&& cmp -s "$BUILD/default.ttf" "$RAVEN/third_party/roboto/Roboto-Regular-subset.ttf" \
-	&& cmp -s "$BUILD/mono.ttf" "$RAVEN/third_party/roboto-mono/RobotoMono-Regular-subset.ttf"; then
+if zig build-obj -OReleaseSafe -lc -fno-stack-check "$ZIGDIR/tools/verify_data.zig" --cache-dir "$BUILD/verify-cache" \
+		-femit-bin="$BUILD/verify_data.o" >"$BUILD/verify_data.log" 2>&1 \
+	&& zig build-exe -lc "${FONTFRAMEWORKS[@]}" "$BUILD/verify_data.o" "$LIB/libraven.a" --cache-dir "$BUILD/verify-cache" \
+		-femit-bin="$BUILD/verify_data" >>"$BUILD/verify_data.log" 2>&1 \
+	&& "$BUILD/verify_data" "$RAVEN/third_party/roboto/Roboto-Regular-subset.ttf" "$RAVEN/third_party/roboto-mono/RobotoMono-Regular-subset.ttf" >>"$BUILD/verify_data.log" 2>&1; then
 	ok "identical to third_party/*.ttf"
 else
 	fail "font data differs from third_party/*.ttf" "fonts"; head -n 10 "$BUILD/verify_data.log" | sed 's/^/      /'
