@@ -6,7 +6,7 @@
 # kills only the pid it started.
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
-#   tests: corrupt_project_is_handled, corrupt_midi_is_reported, right_card_follows_session, piano_roll_opens_on_notes, view_fits_content, chooser_defaults, cli_times_out, status_bar, dirty_marker, view_is_saved, export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, mixer_modes, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
+#   tests: corrupt_project_is_handled, corrupt_midi_is_reported, right_card_follows_session, piano_roll_opens_on_notes, view_fits_content, chooser_defaults, cli_times_out, status_bar, dirty_marker, view_is_saved, export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, mixer_modes, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts, special_files_do_not_block, cut_project_is_never_plain_ok, dirty_after_damaged_open
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
@@ -80,6 +80,7 @@ if [ "$READY" -ne 1 ]; then
 fi
 
 STATE="$RUNTIME/seridian-state.json"
+mkdir -p "$WORK/q1"
 
 state_field() { "$CLI" state >/dev/null 2>&1; jq -r "$1" "$STATE" 2>/dev/null; }
 
@@ -913,14 +914,24 @@ test_corrupt_midi_is_reported() {
 # Opens $2 (a folder with a damaged project.daw) with the session at 77 bpm. $1 names the case.
 # Refused: the reply is the error, and the session is still at 77. Otherwise: the reply says it loaded with problems.
 open_damaged() {
-    local name="$1" dir="$2" want="$3" out
+    local name="$1" dir="$2" want="$3" out snap="$WORK/q1/$(echo "$1" | tr -c 'a-z0-9\n' _)"
     "$CLI" bpm 77 >/dev/null 2>&1
+    "$CLI" clear 1 >/dev/null 2>&1; "$CLI" note 1 60 0 1 90 >/dev/null 2>&1; "$CLI" note 1 64 1 1 80 >/dev/null 2>&1
+    "$CLI" set 2 gain 0.4 >/dev/null 2>&1; "$CLI" set 3 pan -0.5 >/dev/null 2>&1
+    mkdir -p "$snap/before" "$snap/after"
+    "$CLI" save "$snap/before/s" >/dev/null 2>&1
     out="$("$CLI" open "$dir" 2>&1)"
     case "$want" in
         refused:*)
             [ "$out" = "error: could not open the session $dir: ${want#refused:}" ] && pass "$name: refused ('$out')" || fail "$name: refused with '${want#refused:}' (got '$out')"
             wait_field .bpm 77 >/dev/null && pass "$name: the session in memory is untouched" || fail "$name: the session in memory changed (bpm $(state_field .bpm))"
-            case "$(state_field .view.status)" in "Could not open the session: ${want#refused:}") pass "$name: the status bar says why" ;; *) fail "$name: status bar '$(state_field .view.status)'" ;; esac ;;
+            case "$(state_field .view.status)" in "Could not open the session: ${want#refused:}") pass "$name: the status bar says why" ;; *) fail "$name: status bar '$(state_field .view.status)'" ;; esac
+            "$CLI" save "$snap/after/s" >/dev/null 2>&1
+            if [ -s "$snap/before/s/project.daw" ] && [ -s "$snap/before/s/midi_track0.bin" ] && diff -r "$snap/before/s" "$snap/after/s" >/dev/null; then
+                pass "$name: tracks, notes and gains are byte for byte as before (project.daw and midi files)"
+            else
+                fail "$name: the session differs after the refused open ($(diff -rq "$snap/before/s" "$snap/after/s" 2>&1 | head -2 | tr '\n' ' '))"
+            fi ;;
         *)
             case "$out" in
                 "ok loaded with problems: "*"$want"*) pass "$name: loaded with problems ('$out')" ;;
@@ -965,7 +976,84 @@ test_corrupt_project_is_handled() {
     wait_field .bpm 133 >/dev/null && pass "and its bpm is back" || fail "bpm after the whole session $(state_field .bpm)"
     "$CLI" set 1 gain 0.75 >/dev/null; "$CLI" bpm 120 >/dev/null
 }
-ALL="meters_move_in_playback mixer_modes right_card_follows_session view_fits_content piano_roll_opens_on_notes view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer status_bar dirty_marker cli_times_out chooser_defaults corrupt_project_is_handled corrupt_midi_is_reported"
+# A folder session whose project.daw (or a track file) is a FIFO must not block the app (B47).
+test_special_files_do_not_block() {
+    echo "== a project.daw or midi file that is not a regular file is refused at once (B47)"
+    local good="$WORK/b47good" dir out
+    "$CLI" bpm 90 >/dev/null; "$CLI" note 1 60 0 1 90 >/dev/null
+    "$CLI" save "$good" >/dev/null || { fail "save"; return; }
+    dir="$WORK/b47fifo"; cp -r "$good" "$dir"; rm "$dir/project.daw"; mkfifo "$dir/project.daw"
+    out="$("$CLI" open "$dir" 2>&1)"
+    [ "$out" = "error: could not open the session $dir: project.daw is not a regular file" ] && pass "a FIFO project.daw is refused ('$out')" || fail "FIFO project.daw: '$out'"
+    # release an app that blocked in open(2), so a failure here does not hang the tests after it
+    timeout 2 bash -c "exec 3<>'$dir/project.daw'" 2>/dev/null
+    [ "$("$CLI" bpm 91 2>&1)" = "ok" ] && pass "the next command still answers" || fail "the next command did not answer"
+    dir="$WORK/b47dir"; cp -r "$good" "$dir"; rm "$dir/project.daw"; mkdir "$dir/project.daw"
+    out="$("$CLI" open "$dir" 2>&1)"
+    [ "$out" = "error: could not open the session $dir: project.daw is not a regular file" ] && pass "a folder named project.daw is refused" || fail "folder project.daw: '$out'"
+    dir="$WORK/b47midi"; cp -r "$good" "$dir"; rm "$dir/midi_track0.bin"; mkfifo "$dir/midi_track0.bin"
+    out="$("$CLI" open "$dir" 2>&1)"
+    case "$out" in "ok loaded with problems: "*"midi_track0.bin: is not a regular file"*) pass "a FIFO midi_track0.bin is named and left out" ;; *) fail "FIFO midi file: '$out'" ;; esac
+    timeout 2 bash -c "exec 3<>'$dir/midi_track0.bin'" 2>/dev/null
+    [ "$("$CLI" bpm 92 2>&1)" = "ok" ] && pass "the next command still answers" || fail "the next command did not answer (midi FIFO)"
+    "$CLI" clear 1 >/dev/null; "$CLI" bpm 120 >/dev/null
+}
+
+# A cut project.daw is never a plain ok when what follows the cut was lost (B48); older files have no marker and no alarm.
+test_cut_project_is_never_plain_ok() {
+    echo "== a project.daw cut anywhere, also in the last track, is reported (B48)"
+    local good="$WORK/b48good" dir="$WORK/b48cut" size start cut out plain=0 tried=0 first_plain=""
+    "$CLI" bpm 100 >/dev/null; "$CLI" set 8 gain 0.6 >/dev/null
+    "$CLI" save "$good" >/dev/null || { fail "save"; return; }
+    cp -r "$good" "$dir"
+    size="$(stat -c %s "$good/project.daw")"
+    start="$(grep -b -m1 '^\[Track7\]' "$good/project.daw" | cut -d: -f1)"
+    # every 3rd byte from the start of the last track to just before the final newline, and the last few bytes one by one
+    for cut in $(seq "$start" 3 $((size - 2))) $(seq $((size - 12)) $((size - 2))); do
+        head -c "$cut" "$good/project.daw" > "$dir/project.daw"
+        out="$("$CLI" open "$dir" 2>&1)"; tried=$((tried + 1))
+        if [ "$out" = "ok" ]; then plain=$((plain + 1)); [ -z "$first_plain" ] && first_plain="$cut"; fi
+    done
+    [ "$plain" -eq 0 ] && pass "none of $tried cuts answered a plain ok" || fail "$plain of $tried cuts answered a plain ok (first at byte $first_plain of $size)"
+    head -c $((size - 1)) "$good/project.daw" > "$dir/project.daw"
+    [ "$("$CLI" open "$dir" 2>&1)" = "ok" ] && pass "only the final newline missing: nothing was lost, plain ok" || fail "final newline cut: not a plain ok"
+    out="$("$CLI" open "$good" 2>&1)"
+    [ "$out" = "ok" ] && pass "the whole file opens with a plain ok" || fail "whole file: '$out'"
+    # a file from before the end marker (no format key, no marker) opens without a false alarm
+    grep -v -e '^format = ' -e '^# end$' "$good/project.daw" > "$dir/project.daw"
+    out="$("$CLI" open "$dir" 2>&1)"
+    [ "$out" = "ok" ] && pass "an older file without the marker opens with a plain ok" || fail "older file: '$out'"
+    "$CLI" set 8 gain 0.75 >/dev/null; "$CLI" bpm 120 >/dev/null
+}
+
+# The dirty flag after refused and loaded-with-problems opens (U31, Q1).
+test_dirty_after_damaged_open() {
+    echo "== a session that loaded with problems opens dirty; a refused open keeps the flag (U31)"
+    local good="$WORK/u31/good" cut="$WORK/u31/cut" bad="$WORK/u31/bad" got dot
+    dot="$(printf '•')"
+    "$CLI" bpm 133 >/dev/null; "$CLI" save "$good" >/dev/null || { fail "save"; return; }
+    cp -r "$good" "$cut"; head -c 600 "$good/project.daw" > "$cut/project.daw"
+    cp -r "$good" "$bad"; : > "$bad/project.daw"
+    "$CLI" open "$good" >/dev/null 2>&1
+    wait_text '.view.dirty' false >/dev/null || fail "a whole session opens clean"
+    "$CLI" open "$bad" >/dev/null 2>&1
+    got="$(wait_text '.view.dirty' false)" && pass "a refused open keeps a clean session clean" || fail "after a refused open of a clean session: dirty '$got'"
+    "$CLI" bpm 140 >/dev/null; wait_text '.view.dirty' true >/dev/null
+    "$CLI" open "$bad" >/dev/null 2>&1
+    got="$(wait_text '.view.dirty' true)" && pass "a refused open keeps a dirty session dirty" || fail "after a refused open of a dirty session: dirty '$got'"
+    out="$("$CLI" open "$cut" 2>&1)"
+    case "$out" in "ok loaded with problems: "*) pass "the cut session loads with problems" ;; *) fail "cut open: '$out'" ;; esac
+    got="$(wait_text '.view.dirty' true)" && pass "a session loaded with problems is dirty" || fail "with problems: dirty '$got'"
+    got="$(state_field '.view.title')"
+    case "$got" in "$dot"*) pass "and the title has the dot: $got" ;; *) fail "title without the dot: $got" ;; esac
+    "$CLI" save "$cut" >/dev/null 2>&1
+    got="$(wait_text '.view.dirty' false)" && pass "save clears it" || fail "after save: dirty '$got'"
+    "$CLI" open "$good" >/dev/null 2>&1
+    got="$(wait_text '.view.dirty' false)" && pass "a whole session opens clean again" || fail "after a whole open: dirty '$got'"
+    "$CLI" bpm 120 >/dev/null
+}
+
+ALL="meters_move_in_playback mixer_modes right_card_follows_session view_fits_content piano_roll_opens_on_notes view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer status_bar dirty_marker cli_times_out chooser_defaults corrupt_project_is_handled corrupt_midi_is_reported special_files_do_not_block cut_project_is_never_plain_ok dirty_after_damaged_open"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"
