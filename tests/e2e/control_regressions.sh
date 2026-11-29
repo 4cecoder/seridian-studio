@@ -6,7 +6,7 @@
 # kills only the pid it started.
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
-#   tests: view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
+#   tests: ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
@@ -497,7 +497,23 @@ test_arrangement_shows_midi() {
     [ "$(state_field '.view.arrangement.preview_notes')" = "0" ] && pass "and no previews are left" || fail "previews left after clear"
 }
 
-ALL="open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi"
+test_ruler_follows_tempo() {
+    echo "== the ruler counts bars at the session tempo (L3)"
+    local dir="$WORK/l3" got
+    "$CLI" bpm 120 >/dev/null 2>&1
+    got="$(wait_field '.view.ruler.bar_seconds' 2)" && pass "120 bpm: a bar is $got s" || fail "120 bpm: bar_seconds $got, wanted 2"
+    [ "$(state_field '.view.ruler.beats_per_bar')" = "4" ] && pass "four beats to the bar" || fail "beats_per_bar $(state_field '.view.ruler.beats_per_bar')"
+    "$CLI" bpm 60 >/dev/null 2>&1
+    got="$(wait_field '.view.ruler.bar_seconds' 4)" && pass "60 bpm: a bar is $got s" || fail "60 bpm: bar_seconds $got, wanted 4"
+    "$CLI" bpm 90 >/dev/null 2>&1
+    got="$(wait_field '.view.ruler.bar_seconds' 2.667)" && pass "90 bpm: a bar is $got s" || fail "90 bpm: bar_seconds $got, wanted 2.667"
+    "$CLI" save "$dir" >/dev/null 2>&1; "$CLI" bpm 200 >/dev/null 2>&1
+    "$CLI" open "$dir" >/dev/null 2>&1
+    got="$(wait_field '.view.ruler.bar_seconds' 2.667)" && pass "open restores the tempo and the ruler follows ($got s)" || fail "after open: bar_seconds $got, wanted 2.667"
+    "$CLI" bpm 120 >/dev/null 2>&1
+}
+
+ALL="open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"

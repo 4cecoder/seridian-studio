@@ -447,16 +447,16 @@ pub fn on_save_project(button: raven.Rid, user_data: ?*anyopaque) callconv(.c) v
 /// Redraws every view from the freshly loaded project.
 pub fn refresh_after_load() void {
     project_apply_mixer();
+    // The loaded tempo goes to the engine and the spin box only: routing it through bpm_apply would mark the
+    // freshly opened project as modified. It comes first: the MIDI clips and the ruler are placed from the tempo.
+    const bpm: f32 = ext.project_get_bpm();
+    ext.audio_engine_set_tempo(app.engine, bpm);
     fns.piano_undo_reset();
     fns.piano_roll_reload();
     fns.populate_timeline();
     fns.track_names_refresh();
     rebuild_fx_slots();
     update_project_title();
-    // The loaded tempo goes to the engine and the spin box only: routing it through bpm_apply would mark the
-    // freshly opened project as modified.
-    const bpm: f32 = ext.project_get_bpm();
-    ext.audio_engine_set_tempo(app.engine, bpm);
     raven.Rspin_box_set_value(app.bpm_input, ext.audio_engine_get_tempo(app.engine));
     raven.Rbutton_set_text(app.play_button, "▶  Play");
 }

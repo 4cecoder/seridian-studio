@@ -14,6 +14,7 @@ const window_input = @import("../window_input.zig");
 
 const track_names = @import("../track_names.zig");
 const arrangement_math = @import("../arrangement_math.zig");
+const ruler_math = @import("../ruler_math.zig");
 
 const app = &st.app;
 
@@ -490,11 +491,50 @@ pub fn on_stop(button: raven.Rid, user_data: ?*anyopaque) callconv(.c) void {
     set_status("Stopped at the beginning");
 }
 
+/// The tempo and bar length the ruler and the transport readout count in, read live from the engine and the project.
+pub fn ruler_grid() ruler_math.Grid {
+    return .{
+        .bpm = ext.audio_engine_get_tempo(app.engine),
+        .beats_per_bar = @intCast(@max(ext.project_get_time_sig_num(), 0)),
+    };
+}
+
+fn ruler_step_callback(seconds_per_pixel: f64, minor: [*c]c_int, user_data: ?*anyopaque) callconv(.c) f64 {
+    _ = user_data;
+    const step = ruler_math.rulerStep(ruler_grid(), seconds_per_pixel);
+    minor.* = @intCast(step.minor);
+    return step.seconds;
+}
+
+fn ruler_label_callback(seconds: f64, step: f64, buffer: [*c]u8, size: c_int, user_data: ?*anyopaque) callconv(.c) void {
+    _ = user_data;
+    if (size <= 0) return;
+    const room: usize = @intCast(size - 1);
+    const text = ruler_math.formatLabel(buffer[0..room], ruler_grid(), seconds, step);
+    buffer[text.len] = 0;
+}
+
+/// Makes the arrangement ruler count in bars and beats at the current tempo.
+pub fn install_ruler() void {
+    raven.Rtimeline_set_ruler(app.timeline, &ruler_step_callback, &ruler_label_callback, null);
+}
+
+/// Redraws the ruler after the tempo changed: the view is set to itself, which repaints the timeline.
+pub fn redraw_ruler() void {
+    var view_start: f64 = 0.0;
+    var view_end: f64 = 0.0;
+    raven.Rtimeline_get_view(app.timeline, &view_start, &view_end);
+    raven.Rtimeline_set_view(app.timeline, view_start, view_end);
+}
+
 pub fn on_bpm_changed(input: raven.Rid, bpm: f64, user_data: ?*anyopaque) callconv(.c) void {
     _ = input;
     _ = user_data;
     ext.audio_engine_set_tempo(app.engine, @floatCast(bpm));
     ext.project_set_bpm(@floatCast(bpm));
+    // MIDI clips are placed from beats, the ruler is counted from the tempo: both follow it.
+    refresh_midi_blocks();
+    redraw_ruler();
     update_position(raven.Rtimeline_get_time(app.timeline));
     set_status("Tempo updated");
 }

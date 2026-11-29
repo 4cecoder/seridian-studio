@@ -242,6 +242,7 @@ a command shows that command's result.
 | `audio.output_device`, `sample_rate`, `buffer_size`, `backend` | | The audio output. `backend` is `none` when no audio server was found. |
 | `view.arrangement.empty_hint` | bool | The arrangement shows "No clips in this session yet". It is `false` as soon as there is an audio clip or a track with notes. |
 | `view.arrangement.midi_clips`, `preview_notes` | int | MIDI clips drawn on the timeline (one per track with notes) and the preview notes inside them (at most 512 per clip; more notes are thinned evenly). |
+| `view.ruler.bar_seconds`, `beats_per_bar` | number, int | The arrangement ruler counts in bars: the length of one bar at the current tempo, and its beats. Bar N starts at (N-1) * `bar_seconds`; the transport's `Bar N · Beat M` uses the same rule. |
 | `view.mixer` | bool | The docked mixer is wanted (see `view`). It stays `true` while the Mixer window is open and holds the strips. |
 
 Each track object:

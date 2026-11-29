@@ -140,6 +140,10 @@ const rvn_timeline_t = extern struct {
     play_timer: raven.Rid,
     play_clock: f64,
     playhead_shown: raven.RSpring,
+    /// Seridian: a replacement for the ruler's scale (bars and beats); both null = seconds and frames.
+    ruler_step: raven.RTimelineRulerStep,
+    ruler_label: raven.RTimelineRulerLabel,
+    ruler_user: ?*anyopaque,
     time_callback: raven.RTimelineTimeCallback,
     time_user: ?*anyopaque,
     changed_callback: raven.RTimelineItemCallback,
@@ -356,6 +360,14 @@ fn rvn_tl_set_view(tl: [*c]rvn_timeline_t, start: f64, span: f64, animate: c_int
 
 /// The step between two labelled marks of the ruler, and how many small marks it is cut into.
 fn rvn_tl_major_step(tl: [*c]const rvn_timeline_t, per_pixel: f64, minor: [*c]c_int) f64 {
+    if (tl.*.ruler_step) |custom| {
+        var parts: c_int = 1;
+        const step = custom(per_pixel, &parts, tl.*.ruler_user);
+        if (std.math.isFinite(step) and step > 0.0 and parts >= 1) {
+            minor.* = parts;
+            return step;
+        }
+    }
     const seconds = [_]f64{ 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0, 7200.0, 21600.0 };
     const seconds_minor = [_]c_int{ 5, 2, 5, 5, 2, 5, 5, 2, 5, 5, 2, 5, 5, 3, 3, 6, 2, 5, 5, 6, 6, 4, 6 };
     const frames = [_]c_int{ 1, 2, 5, 10 };
@@ -399,6 +411,13 @@ fn rvn_tl_major_step(tl: [*c]const rvn_timeline_t, per_pixel: f64, minor: [*c]c_
 fn rvn_tl_format_time(tl: [*c]const rvn_timeline_t, time_: f64, step: f64, buffer: [*c]u8, size: usize) void {
     var time = time_;
     if (time < 0.0) time = 0.0;
+    if (tl.*.ruler_label) |custom| {
+        if (size == 0) return;
+        buffer[0] = 0;
+        custom(time, step, buffer, @intCast(size), tl.*.ruler_user);
+        buffer[size - 1] = 0; // a label that filled the buffer is still a C string
+        return;
+    }
     if (tl.*.fps > 0.0) {
         const frame: c_long = @intFromFloat(@floor(time * tl.*.fps + 0.5));
         const per_second: c_long = @intFromFloat(tl.*.fps + 0.5);
@@ -1700,6 +1719,18 @@ export fn Rtimeline_set_snapping(id: raven.Rid, enabled: c_int) void {
     const tl = rvn_timeline_check(id, "Rtimeline_set_snapping");
     if (tl == null) return;
     tl.*.no_snapping = @intFromBool(enabled == 0);
+}
+
+/// Seridian addition: replaces the ruler scale (see raven_tools.h). Both callbacks null restores seconds and frames.
+export fn Rtimeline_set_ruler(id: raven.Rid, step: raven.RTimelineRulerStep, label: raven.RTimelineRulerLabel, user_data: ?*anyopaque) void {
+    const tl = rvn_timeline_check(id, "Rtimeline_set_ruler");
+    if (tl == null) return;
+    // one without the other would draw marks nobody can read, or labels at marks of the wrong scale
+    const both = step != null and label != null;
+    tl.*.ruler_step = if (both) step else null;
+    tl.*.ruler_label = if (both) label else null;
+    tl.*.ruler_user = if (both) user_data else null;
+    widget_h.rvn_widget_invalidate_paint(&tl.*.base);
 }
 
 export fn Rtimeline_set_view(id: raven.Rid, start: f64, end: f64) void {

@@ -10,6 +10,7 @@ const palette = @import("../palette.zig");
 const ui_math = @import("../ui_math.zig");
 const piano_math = @import("../piano_math.zig");
 const ui_state = @import("../ui_state.zig");
+const ruler_math = @import("../ruler_math.zig");
 const window_input = @import("../window_input.zig");
 
 const app = &st.app;
@@ -339,6 +340,11 @@ pub fn write_state_snapshot() void {
 
     state.view.mixer_shown = if (app.mixer_hidden == 0) 1 else 0;
     if (app.empty_hint != raven.R_INVALID_ID) state.view.empty_hint = @intFromBool(raven.Rwidget_get_visibility(app.empty_hint) == raven.R_VISIBLE);
+    {
+        const grid = fns.ruler_grid();
+        state.view.ruler_bar_seconds = ruler_math.barStartSeconds(grid, 2);
+        state.view.beats_per_bar = @intCast(grid.beats_per_bar);
+    }
     var block: c_int = 0;
     while (block < st.midi_block_count) : (block += 1) {
         state.view.midi_clips += 1;

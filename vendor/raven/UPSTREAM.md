@@ -19,6 +19,9 @@ This directory vendors [Raven](https://github.com/oscar-soirey/Raven), an Apache
 - API addition (not upstream): `Rtimeline_set_item_notes` / `Rtimeline_get_item_note_count` and the type `RTimelineNote`
   (`include/raven/raven_tools.h`, `zig/src/widgets/timeline.zig`): a mini piano roll drawn inside a timeline clip.
   Tested by `zig/tests/timeline_notes_test.zig` (headless, no display).
+- API addition (not upstream): `Rtimeline_set_ruler` and the callback types `RTimelineRulerStep` / `RTimelineRulerLabel`
+  (`include/raven/raven_tools.h`, `zig/src/widgets/timeline.zig`): a replaceable ruler scale (Seridian counts bars and
+  beats). Tested by `zig/tests/timeline_ruler_test.zig` (headless: the callbacks are called while the timeline paints).
 - `tools/ravenc` is a Zig program (`ravenc.zig`, built with `zig build-exe` by `tools/ravenc/CMakeLists.txt`); the C
   original is `deprecated-c/tools/ravenc/ravenc.c`, which the test `ravenc_matches_c` (`tools/ravenc/compare.cmake`)
   builds and compares with, byte for byte, on every Raven .xml / .xmlc* file and `tools/ravenc/tests/`.

@@ -65,6 +65,9 @@ pub const UiView = extern struct {
     /// MIDI clips on the timeline, and the preview notes drawn inside them.
     midi_clips: c_int,
     preview_notes: c_int,
+    /// The ruler counts in bars: how long one bar is at this tempo, and how many beats it holds.
+    ruler_bar_seconds: f64,
+    beats_per_bar: c_int,
 };
 
 pub const UiState = extern struct {
@@ -196,11 +199,13 @@ pub export fn ui_state_format(state: ?*const UiState, buffer: [*c]u8, buffer_siz
     cursor_put(&cursor, ",\"backend\":");
     cursor_put_json_string(&cursor, &s.audio.backend);
     cursor_put(&cursor, "}");
-    cursor_printf(&cursor, ",\"view\":{\"mixer\":%s,\"arrangement\":{\"empty_hint\":%s,\"midi_clips\":%d,\"preview_notes\":%d}}}", .{
+    cursor_printf(&cursor, ",\"view\":{\"mixer\":%s,\"arrangement\":{\"empty_hint\":%s,\"midi_clips\":%d,\"preview_notes\":%d},\"ruler\":{\"bar_seconds\":%.3f,\"beats_per_bar\":%d}}}", .{
         yes_no(s.view.mixer_shown),
         yes_no(s.view.empty_hint),
         s.view.midi_clips,
         s.view.preview_notes,
+        s.view.ruler_bar_seconds,
+        s.view.beats_per_bar,
     });
 
     if (cursor.overflow != 0) return -1;

@@ -149,6 +149,16 @@ extern "C" {
 	RAVEN_API double Rtimeline_get_frame_rate(Rid timeline);
 	/** @brief R_FALSE lets items be placed anywhere (holding Alt while dragging does it for one move). */
 	RAVEN_API void Rtimeline_set_snapping(Rid timeline, int enabled);
+	/**
+	 * @brief Seridian addition (not upstream): replaces the ruler's time scale, for example by bars and beats.
+	 * `step` receives how many seconds one pixel is and returns the seconds between two labelled marks; it
+	 * writes into `minor` how many small marks that step is cut into (1 = none). `label` writes the text of
+	 * the mark at `seconds` into `buffer` (`size` bytes, NUL-terminated); `step` is the labelled step of that
+	 * ruler. Moves snap to the small marks. Pass NULL for both to go back to seconds and frames.
+	 */
+	typedef double (*RTimelineRulerStep)(double seconds_per_pixel, int* minor, void* user_data);
+	typedef void (*RTimelineRulerLabel)(double seconds, double step, char* buffer, int size, void* user_data);
+	RAVEN_API void Rtimeline_set_ruler(Rid timeline, RTimelineRulerStep step, RTimelineRulerLabel label, void* user_data);
 	/** @brief The part of the sequence that is shown. Zooming is showing less. */
 	RAVEN_API void Rtimeline_set_view(Rid timeline, double start, double end);
 	RAVEN_API void Rtimeline_get_view(Rid timeline, double* start, double* end);

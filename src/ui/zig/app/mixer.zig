@@ -44,6 +44,7 @@ pub fn build_arrangement() raven.Rid {
     app.timeline = raven.Rtimeline_create();
     raven.Rtimeline_set_duration(app.timeline, 180.0);
     raven.Rtimeline_set_view(app.timeline, 0.0, st.SERIDIAN_DEFAULT_VIEW_SECONDS);
+    fns.install_ruler();
     raven.Rtimeline_set_time_callback(app.timeline, &fns.on_timeline_time, null);
     raven.Rtimeline_set_changed_callback(app.timeline, &fns.on_clip_changed, null);
     raven.Rtimeline_set_removed_callback(app.timeline, &fns.on_clip_removed, null);

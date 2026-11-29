@@ -30,4 +30,5 @@ test {
     _ = @import("track_names.zig");
     _ = @import("layout_math.zig");
     _ = @import("arrangement_math.zig");
+    _ = @import("ruler_math.zig");
 }
