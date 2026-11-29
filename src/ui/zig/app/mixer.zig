@@ -11,6 +11,7 @@ const ui_math = @import("../ui_math.zig");
 const piano_math = @import("../piano_math.zig");
 const ui_state = @import("../ui_state.zig");
 const window_input = @import("../window_input.zig");
+const layout_math = @import("../layout_math.zig");
 
 const app = &st.app;
 
@@ -575,8 +576,7 @@ pub fn mixer_forget_window() void {
     mixer_view_init(&app.mixers[st.MIXER_VIEW_POPOUT]);
     app.mixer_place_pending = 0;
     app.mixer_dock_requested = 0;
-    const dock_root = app.mixers[st.MIXER_VIEW_DOCK].root;
-    if (dock_root != raven.R_INVALID_ID) raven.Rwidget_set_visibility(dock_root, raven.R_VISIBLE);
+    mixer_apply_visibility();
     popout_buttons_sync();
 }
 
@@ -811,10 +811,27 @@ pub fn mixer_popout_open(restore: c_int, x_: c_int, y_: c_int, width_: c_int, he
     raven.Rwindow_show(window);
 
     // The strips now live in the Mixer window: the docked panel gives its room back to the arrangement.
-    const dock_root = app.mixers[st.MIXER_VIEW_DOCK].root;
-    if (dock_root != raven.R_INVALID_ID) raven.Rwidget_set_visibility(dock_root, raven.R_COLLAPSED);
+    mixer_apply_visibility();
     popout_buttons_sync();
     fns.set_status("Mixer popped out");
+}
+
+/// Shows or collapses the docked mixer from `app.mixer_hidden` and the Mixer window; a collapsed panel gives its room
+/// to the arrangement (the tab view fills what is left).
+pub fn mixer_apply_visibility() void {
+    const dock_root = app.mixers[st.MIXER_VIEW_DOCK].root;
+    if (dock_root == raven.R_INVALID_ID) return;
+    const visible = layout_math.dockVisible(app.mixer_hidden == 0, mixer_popout_is_open() != 0);
+    raven.Rwidget_set_visibility(dock_root, if (visible) raven.R_VISIBLE else raven.R_COLLAPSED);
+}
+
+/// Ctrl+M and the `view` socket command. Returns whether the mixer is wanted afterwards.
+pub fn mixer_set_view(command: layout_math.ViewCommand) bool {
+    const shown = layout_math.applyView(command, app.mixer_hidden == 0);
+    app.mixer_hidden = if (shown) 0 else 1;
+    mixer_apply_visibility();
+    fns.set_status(if (shown) "Mixer shown" else "Mixer hidden: the arrangement has the room");
+    return shown;
 }
 
 /// Ctrl+Shift+M: pops the Mixer out, or docks it back when it is already out.

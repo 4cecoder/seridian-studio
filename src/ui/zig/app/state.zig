@@ -154,6 +154,8 @@ pub const SeridianApp = extern struct {
     mixers: [MIXER_VIEW_COUNT]MixerView,
     /// Set from inside the Mixer window; the main loop closes it.
     mixer_dock_requested: c_int,
+    /// 1 while the docked mixer is hidden by Ctrl+M or `view arrange`; the arrangement takes its room. Per session.
+    mixer_hidden: c_int,
     /// The `wm size` / `wm place` step waits for the window to map.
     mixer_place_pending: c_int,
     mixer_place_size_only: c_int,

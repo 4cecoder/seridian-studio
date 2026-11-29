@@ -12,6 +12,7 @@ const piano_math = @import("../piano_math.zig");
 const ui_state = @import("../ui_state.zig");
 const window_input = @import("../window_input.zig");
 
+const layout_math = @import("../layout_math.zig");
 const control_limits = @import("control_limits");
 
 const app = &st.app;
@@ -244,6 +245,16 @@ pub fn control_set(argv: [*c][*c]u8, argc: c_int) [*c]const u8 {
     return null;
 }
 
+/// view mixer|arrange|toggle: shows or hides the docked mixer; the reply says which.
+pub fn control_view(argv: [*c][*c]u8, argc: c_int) [*c]const u8 {
+    const usage: [*c]const u8 = "usage: view mixer|arrange|toggle";
+    if (argc != 2) return usage;
+    const command = layout_math.parseViewCommand(std.mem.span(@as([*:0]const u8, @ptrCast(argv[1])))) orelse return usage;
+    const shown = fns.mixer_set_view(command);
+    _ = libc.snprintf(&st.control_ok_detail, st.control_ok_detail.len, "%s", @as([*c]const u8, if (shown) "mixer shown" else "mixer hidden"));
+    return null;
+}
+
 pub fn control_auto_field(field: [*c]const u8) c_int {
     if (libc.strcmp(field, "gain") == 0) return st.AUTO_TRACK_GAIN;
     if (libc.strcmp(field, "pan") == 0) return st.AUTO_TRACK_PAN;
@@ -406,6 +417,7 @@ pub fn control_run_line(line: [*c]u8) [*c]const u8 {
         fns.bpm_apply(bpm);
         return null;
     }
+    if (libc.strcmp(name, "view") == 0) return control_view(&argv, argc);
     if (libc.strcmp(name, "set") == 0) return control_set(&argv, argc);
     if (libc.strcmp(name, "auto") == 0) return control_auto(&argv, argc);
     if (libc.strcmp(name, "eq") == 0) return control_eq(&argv, argc);

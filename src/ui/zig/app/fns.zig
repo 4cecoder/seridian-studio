@@ -257,6 +257,7 @@ pub const mixer_on_close = mixer.mixer_on_close;
 pub const mixer_event_hook = mixer.mixer_event_hook;
 pub const mixer_popout_open = mixer.mixer_popout_open;
 pub const mixer_popout_toggle = mixer.mixer_popout_toggle;
+pub const mixer_set_view = mixer.mixer_set_view;
 pub const mixer_popout_restore = mixer.mixer_popout_restore;
 pub const build_status_bar = mixer.build_status_bar;
 pub const control_open = control.control_open;

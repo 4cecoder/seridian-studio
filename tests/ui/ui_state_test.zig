@@ -222,3 +222,15 @@ test "write file replaces the file atomically" {
     var probe: [8]u8 = undefined;
     try std.testing.expectError(error.FileNotFound, tmp.dir.readFile(io, "state.json.tmp", &probe));
 }
+
+test "L1: format reports whether the mixer is shown" {
+    var json: [ui_state.UI_STATE_JSON_CAPACITY]u8 = undefined;
+    var state = sampleState();
+    state.view.mixer_shown = 1;
+    var out = format(&state, &json);
+    try expect(out.written > 0);
+    try expectContains(out.text, "\"view\":{\"mixer\":true}");
+    state.view.mixer_shown = 0;
+    out = format(&state, &json);
+    try expectContains(out.text, "\"view\":{\"mixer\":false}");
+}

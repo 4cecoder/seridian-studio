@@ -151,6 +151,22 @@ full`, `could not add the automation point`, `could not clear the lane`, `preset
 or harp`, `that track's effects chain is full`, `the master effects chain is full`, plus the `usage:` lines
 for `auto` and `eq`.
 
+### View
+
+| Command | Reply |
+|---------|-------|
+| `view mixer` | `ok mixer shown`. Shows the docked mixer under the arrangement. |
+| `view arrange` | `ok mixer hidden`. Hides it: the arrangement takes the room. |
+| `view toggle` | Flips it; the reply says which way it went. |
+
+The same switch is Ctrl+M (Cmd+M on macOS) in the window, listed in the help under View. While the Mixer window is
+popped out (Ctrl+Shift+M) the docked mixer is collapsed anyway; the choice is kept and applies when the window docks
+again. The choice lives for the session only: it is not saved in the project and a restart shows the mixer again.
+`state` reports it as `view.mixer`. Any other word, or none, is refused with
+```
+error: usage: view mixer|arrange|toggle
+```
+
 ### Files
 
 `save` and `open` keep the whole mixer: track names, instruments, gain, pan, mute, solo, arm, each track's effects chain
@@ -224,6 +240,7 @@ a command shows that command's result.
 | `piano_roll.note_count` | int | Real number of notes on that track. |
 | `piano_roll.notes` | array | At most the first 256 notes: `pitch`, `start_beat`, `length_beats`, `selected`. |
 | `audio.output_device`, `sample_rate`, `buffer_size`, `backend` | | The audio output. `backend` is `none` when no audio server was found. |
+| `view.mixer` | bool | The docked mixer is wanted (see `view`). It stays `true` while the Mixer window is open and holds the strips. |
 
 Each track object:
 

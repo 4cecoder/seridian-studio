@@ -291,6 +291,7 @@ pub const SERIDIAN_ACTION_POPOUT_PIANO_ROLL: c_int = 20;
 pub const SERIDIAN_ACTION_POPOUT_MIXER: c_int = 21;
 pub const SERIDIAN_ACTION_FILE_EXPORT_WAV: c_int = 22;
 pub const SERIDIAN_ACTION_TOGGLE_FULLSCREEN: c_int = 23;
+pub const SERIDIAN_ACTION_TOGGLE_MIXER: c_int = 24;
 /// Help text and status-bar hint rendered from the keymap table for this platform; NUL-terminated into `out`.
 /// Return the length, or -1 when `capacity` is too small.
 pub extern fn seridian_keymap_help(out: [*]u8, capacity: usize) c_int;
@@ -308,7 +309,8 @@ test "keymap action tags match the Zig Action enum" {
     try std.testing.expectEqual(@as(c_int, @backingInt(keymap.Action.popout_mixer)), SERIDIAN_ACTION_POPOUT_MIXER);
     try std.testing.expectEqual(@as(c_int, @backingInt(keymap.Action.play_stop)), SERIDIAN_ACTION_PLAY_STOP);
     try std.testing.expectEqual(@as(c_int, @backingInt(keymap.Action.toggle_fullscreen)), SERIDIAN_ACTION_TOGGLE_FULLSCREEN);
-    try std.testing.expectEqual(@as(usize, @intCast(SERIDIAN_ACTION_TOGGLE_FULLSCREEN)) + 1, @typeInfo(keymap.Action).@"enum".field_names.len);
+    try std.testing.expectEqual(@as(c_int, @backingInt(keymap.Action.toggle_mixer)), SERIDIAN_ACTION_TOGGLE_MIXER);
+    try std.testing.expectEqual(@as(usize, @intCast(SERIDIAN_ACTION_TOGGLE_MIXER)) + 1, @typeInfo(keymap.Action).@"enum".field_names.len);
 }
 
 // ---- System preflight (src/system/preflight_c_api.zig, exported from libdaw-engine) ----

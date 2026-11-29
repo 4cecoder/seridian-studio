@@ -6,7 +6,7 @@
 # kills only the pid it started.
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
-#   tests: open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
+#   tests: view_commands, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
@@ -456,7 +456,28 @@ test_doc_error_texts() {
     check_doc "a path over 120 bytes" "error: path is too long" "$(raw_send "save /$long\\n")"
 }
 
-ALL="open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts"
+test_view_commands() {
+    echo "== view mixer|arrange|toggle shows and hides the docked mixer (L1)"
+    local reply
+    [ "$(state_field '.view.mixer')" = "true" ] && pass "the mixer is shown at start" || fail "the mixer is shown at start (got $(state_field '.view.mixer'))"
+    reply="$("$CLI" view arrange 2>&1)"
+    [ "$reply" = "ok mixer hidden" ] && pass "view arrange: $reply" || fail "view arrange: '$reply'"
+    [ "$(state_field '.view.mixer')" = "false" ] && pass "state says the mixer is hidden" || fail "state says the mixer is hidden"
+    reply="$("$CLI" view arrange 2>&1)"
+    [ "$reply" = "ok mixer hidden" ] && pass "view arrange twice stays hidden" || fail "view arrange twice: '$reply'"
+    reply="$("$CLI" view toggle 2>&1)"
+    [ "$reply" = "ok mixer shown" ] && pass "view toggle brings it back: $reply" || fail "view toggle: '$reply'"
+    [ "$(state_field '.view.mixer')" = "true" ] && pass "state says the mixer is shown" || fail "state says the mixer is shown"
+    "$CLI" view arrange >/dev/null 2>&1; reply="$("$CLI" view mixer 2>&1)"
+    [ "$reply" = "ok mixer shown" ] && pass "view mixer: $reply" || fail "view mixer: '$reply'"
+    reply="$(raw_send 'view hide\n')"
+    [ "$reply" = "error: usage: view mixer|arrange|toggle" ] && pass "raw socket: $reply" || fail "raw 'view hide': '$reply'"
+    reply="$(raw_send 'view\n')"
+    [ "$reply" = "error: usage: view mixer|arrange|toggle" ] && pass "raw socket, no word: $reply" || fail "raw 'view': '$reply'"
+    grep -qF 'error: usage: view mixer|arrange|toggle' "$ROOT/docs/CONTROL.md" && pass "docs/CONTROL.md quotes the usage line" || fail "docs/CONTROL.md does not quote the view usage"
+}
+
+ALL="open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"

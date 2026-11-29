@@ -56,6 +56,12 @@ pub const UiAudioState = extern struct {
     backend: [UI_STATE_BACKEND_CAPACITY]u8,
 };
 
+/// What the main window shows, as opposed to what the engine holds.
+pub const UiView = extern struct {
+    /// 1 when the docked mixer is wanted (it may still be collapsed while the Mixer window is open).
+    mixer_shown: c_int,
+};
+
 pub const UiState = extern struct {
     playing: c_int,
     position_seconds: f64,
@@ -68,6 +74,7 @@ pub const UiState = extern struct {
     piano_note_count: c_int,
     piano_notes: [UI_STATE_MAX_NOTES]UiNoteState,
     audio: UiAudioState,
+    view: UiView,
 };
 
 /// Appends into a caller-owned buffer; `overflow` latches once anything did not fit.
@@ -183,7 +190,8 @@ pub export fn ui_state_format(state: ?*const UiState, buffer: [*c]u8, buffer_siz
     cursor_printf(&cursor, ",\"sample_rate\":%u,\"buffer_size\":%u", .{ s.audio.sample_rate, s.audio.buffer_size });
     cursor_put(&cursor, ",\"backend\":");
     cursor_put_json_string(&cursor, &s.audio.backend);
-    cursor_put(&cursor, "}}");
+    cursor_put(&cursor, "}");
+    cursor_printf(&cursor, ",\"view\":{\"mixer\":%s}}", .{yes_no(s.view.mixer_shown)});
 
     if (cursor.overflow != 0) return -1;
     return @intCast(cursor.length);

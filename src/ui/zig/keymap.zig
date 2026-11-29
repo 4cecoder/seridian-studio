@@ -47,6 +47,7 @@ pub const Action = enum {
     popout_mixer,
     file_export_wav,
     toggle_fullscreen,
+    toggle_mixer,
 };
 
 pub const Binding = struct {
@@ -82,6 +83,7 @@ pub const bindings = [_]Binding{
     .{ .key = 'E', .cmd = true, .shift = true, .action = .file_export_wav },
     .{ .key = 'P', .cmd = true, .shift = true, .action = .popout_piano_roll },
     .{ .key = 'M', .cmd = true, .shift = true, .action = .popout_mixer },
+    .{ .key = 'M', .cmd = true, .shift = false, .action = .toggle_mixer },
     .{ .key = key_f11, .cmd = false, .shift = false, .action = .toggle_fullscreen },
     // Plain keys kept from the original timeline shortcuts. Plain letters stay free for the computer-keyboard piano.
     .{ .key = key_equal, .cmd = false, .shift = false, .action = .zoom_in },
@@ -133,7 +135,7 @@ fn groupOf(action: Action) ?Group {
         .play_stop, .stop_and_rewind => .transport,
         .undo, .redo, .select_all, .copy, .cut, .paste, .duplicate, .delete, .split_at_playhead => .edit,
         .file_new, .file_open, .file_save, .file_save_as, .file_export_wav => .file,
-        .view_arrangement, .view_piano_roll, .zoom_in, .zoom_out, .popout_piano_roll, .popout_mixer, .toggle_fullscreen => .view,
+        .view_arrangement, .view_piano_roll, .zoom_in, .zoom_out, .popout_piano_roll, .popout_mixer, .toggle_fullscreen, .toggle_mixer => .view,
     };
 }
 
@@ -171,6 +173,7 @@ pub fn actionLabel(action: Action) []const u8 {
         .popout_piano_roll => "Pop out Piano Roll",
         .popout_mixer => "Pop out Mixer",
         .toggle_fullscreen => "Maximize / restore window",
+        .toggle_mixer => "Show / hide Mixer",
     };
 }
 
@@ -419,8 +422,17 @@ test "lookup: piano roll popout" {
 
 test "lookup: mixer popout" {
     try testing.expectEqual(Action.popout_mixer, lookup('M', piano_math.modifier_ctrl | modifier_shift));
-    try testing.expectEqual(Action.none, lookup('M', piano_math.modifier_ctrl));
     try testing.expectEqual(Action.none, lookup('M', modifier_shift));
+}
+
+test "L1: Ctrl+M shows or hides the docked mixer, and the help lists it under View" {
+    try testing.expectEqual(Action.toggle_mixer, lookup('M', piano_math.modifier_ctrl));
+    try testing.expectEqual(Action.toggle_mixer, lookup('M', piano_math.modifier_super));
+    var buf: [help_capacity]u8 = undefined;
+    const text = try renderHelp(&buf, .linux_windows);
+    try testing.expect(std.mem.indexOf(u8, text, "Ctrl+M  Show / hide Mixer") != null);
+    const view_at = std.mem.indexOf(u8, text, "VIEW").?;
+    try testing.expect(std.mem.indexOf(u8, text, "Ctrl+M").? > view_at);
 }
 
 test "lookup: unbound, missing Cmd, and Alt give none" {

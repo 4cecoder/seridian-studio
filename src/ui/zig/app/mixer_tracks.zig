@@ -337,6 +337,8 @@ pub fn write_state_snapshot() void {
         }
     }
 
+    state.view.mixer_shown = if (app.mixer_hidden == 0) 1 else 0;
+
     var json: [ui_state.UI_STATE_JSON_CAPACITY]u8 = undefined;
     if (ui_state.ui_state_format(&state, &json, json.len) < 0) return;
     _ = ui_state.ui_state_write_file(&app.state_path, &json);
