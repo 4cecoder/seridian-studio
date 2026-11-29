@@ -146,10 +146,31 @@ pub fn writeFileAtomic(path: []const u8, data: []const u8) !void {
 
 /// mkdir -p
 pub fn makePath(path: []const u8) !void {
-    try std.Io.Dir.cwd().createDirPath(io(), path);
+    std.Io.Dir.cwd().createDirPath(io(), path) catch |err| switch (err) {
+        // The standard library does not follow a symlink that is the last component, so a session folder that is a
+        // link to a directory looked like a file (B39). A link that resolves to a directory is a directory.
+        error.NotDir => {
+            const info = std.Io.Dir.cwd().statFile(io(), path, .{}) catch return err;
+            if (info.kind != .directory) return err;
+        },
+        else => return err,
+    };
 }
 
 test "runSucceeds can spawn a child process without setup" {
     try std.testing.expect(runSucceeds(&.{"true"}));
     try std.testing.expect(!runSucceeds(&.{"false"}));
+}
+
+test "makePath accepts a symlink to a directory and still refuses one to a file (B39)" {
+    const base = "sys_symlink_tmp";
+    std.Io.Dir.cwd().deleteTree(io(), base) catch {};
+    try makePath(base ++ "/real");
+    defer std.Io.Dir.cwd().deleteTree(io(), base) catch {};
+    try writeFileAtomic(base ++ "/file", "x");
+    try std.testing.expectEqual(@as(c_int, 0), std.c.symlink("real", base ++ "/lnk"));
+    try std.testing.expectEqual(@as(c_int, 0), std.c.symlink("file", base ++ "/filelnk"));
+    try makePath(base ++ "/lnk");
+    try makePath(base ++ "/lnk/sub");
+    try std.testing.expectError(error.NotDir, makePath(base ++ "/filelnk"));
 }

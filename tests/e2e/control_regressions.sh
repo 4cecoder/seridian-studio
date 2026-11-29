@@ -6,7 +6,7 @@
 # kills only the pid it started.
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
-#   tests: compact_mixer, title_follows_session, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
+#   tests: symlinked_session_saves, compact_mixer, title_follows_session, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
@@ -560,7 +560,22 @@ test_compact_mixer() {
     for t in 3; do "$CLI" clear "$t" >/dev/null 2>&1; done
 }
 
-ALL="open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
+test_symlinked_session_saves() {
+    echo "== a session folder that is a symlink can be opened and saved again (B39)"
+    local real="$WORK/b39/real" link="$WORK/b39/lnk" reply
+    mkdir -p "$WORK/b39"
+    "$CLI" note 2 60 0 1 >/dev/null 2>&1
+    "$CLI" save "$real" >/dev/null 2>&1 || { fail "save the real folder"; return; }
+    ln -s "$real" "$link"
+    "$CLI" open "$link" >/dev/null 2>&1 && pass "open through the link" || fail "open through the link"
+    "$CLI" bpm 133 >/dev/null 2>&1
+    reply="$("$CLI" save "$link" 2>&1)"
+    [ "$reply" = "ok" ] && pass "save onto the link: $reply" || fail "save onto the link: '$reply'"
+    grep -q '^bpm = 133' "$real/project.daw" && pass "the save landed in the real folder" || fail "the real folder did not get the new bpm"
+    "$CLI" clear 2 >/dev/null 2>&1
+}
+
+ALL="symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"
