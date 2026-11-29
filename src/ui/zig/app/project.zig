@@ -10,6 +10,7 @@ const palette = @import("../palette.zig");
 const ui_math = @import("../ui_math.zig");
 const piano_math = @import("../piano_math.zig");
 const ui_state = @import("../ui_state.zig");
+const title_math = @import("../title_math.zig");
 const dirty_mod = @import("../dirty.zig");
 const window_input = @import("../window_input.zig");
 
@@ -114,11 +115,29 @@ pub fn rebuild_fx_slots() void {
     }
 }
 
-/// Shows the session name in the header; "Untitled Session" when the project has none.
+/// Shows the session name in the header and in the window title: the folder it lives in, else its project name,
+/// else "Untitled Session" (see title_math.zig). Called after every New, Open, Save and Save As, from the window
+/// and from the socket alike.
 pub fn update_project_title() void {
-    var name = ext.project_get_name();
-    if (name == null or name[0] == 0 or libc.strcmp(name, "Untitled") == 0) name = "Untitled Session";
-    raven.Rlabel_set_text(app.project_label, name);
+    var name_buffer: [title_math.max_name_bytes]u8 = undefined;
+    const project_name: [*c]const u8 = ext.project_get_name();
+    const folder: [*c]const u8 = ext.project_get_folder_path();
+    const name = title_math.sessionName(
+        &name_buffer,
+        if (project_name != null) std.mem.span(@as([*:0]const u8, @ptrCast(project_name))) else "",
+        if (folder != null) std.mem.span(@as([*:0]const u8, @ptrCast(folder))) else null,
+    );
+    var label_text: [title_math.max_name_bytes + 1]u8 = undefined;
+    @memcpy(label_text[0..name.len], name);
+    label_text[name.len] = 0;
+    if (app.project_label != raven.R_INVALID_ID) {
+        raven.Rlabel_set_text(app.project_label, &label_text);
+        raven.Rwidget_set_tooltip(app.project_label, if (folder != null) folder else "Not saved yet");
+    }
+    var title_buffer: [ui_state.UI_STATE_TITLE_CAPACITY]u8 = undefined;
+    const title = title_math.windowTitle(title_buffer[0 .. title_buffer.len - 1], name);
+    title_buffer[title.len] = 0;
+    if (app.window != raven.R_INVALID_ID) raven.Rwindow_set_title(app.window, &title_buffer);
 }
 
 /// mkdir -p: creates `path` and any missing parents. Returns 0 on success.

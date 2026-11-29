@@ -235,6 +235,14 @@ test "L1: format reports whether the mixer is shown" {
     try expectContains(out.text, "\"mixer\":false");
 }
 
+test "L4: format reports the window title, escaped" {
+    var json: [ui_state.UI_STATE_JSON_CAPACITY]u8 = undefined;
+    var state = sampleState();
+    setText(&state.view.title, "lofi \"v2\" \u{2014} Seridian Studio");
+    const out = format(&state, &json);
+    try expectContains(out.text, "\"title\":\"lofi \\\"v2\\\" \u{2014} Seridian Studio\"");
+}
+
 test "L3: format reports the bar length the ruler counts in" {
     var json: [ui_state.UI_STATE_JSON_CAPACITY]u8 = undefined;
     var state = sampleState();
@@ -249,7 +257,7 @@ test "L2: format reports what the arrangement shows" {
     var state = sampleState();
     state.view.empty_hint = 1;
     var out = format(&state, &json);
-    try expectContains(out.text, "\"view\":{\"mixer\":false,\"arrangement\":{\"empty_hint\":true,\"midi_clips\":0,\"preview_notes\":0},");
+    try expectContains(out.text, "\"mixer\":false,\"arrangement\":{\"empty_hint\":true,\"midi_clips\":0,\"preview_notes\":0},");
     state.view.empty_hint = 0;
     state.view.midi_clips = 2;
     state.view.preview_notes = 791;

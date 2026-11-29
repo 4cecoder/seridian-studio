@@ -340,6 +340,10 @@ pub fn write_state_snapshot() void {
 
     state.view.mixer_shown = if (app.mixer_hidden == 0) 1 else 0;
     if (app.empty_hint != raven.R_INVALID_ID) state.view.empty_hint = @intFromBool(raven.Rwidget_get_visibility(app.empty_hint) == raven.R_VISIBLE);
+    if (app.window != raven.R_INVALID_ID) {
+        const title: [*c]const u8 = raven.Rwindow_get_title(app.window);
+        if (title != null) _ = libc.snprintf(&state.view.title, state.view.title.len, "%s", title);
+    }
     {
         const grid = fns.ruler_grid();
         state.view.ruler_bar_seconds = ruler_math.barStartSeconds(grid, 2);

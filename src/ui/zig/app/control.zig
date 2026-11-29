@@ -623,6 +623,7 @@ pub export fn seridian_raven_run(engine: ?*anyopaque) callconv(.c) c_int {
     _ = raven.Rwidget_add_child(root, fns.build_track_mixer());
     _ = raven.Rwidget_add_child(root, fns.build_status_bar());
     raven.Rwindow_set_content(app.window, root);
+    fns.update_project_title();
     raven.Rwindow_set_clear_color(app.window, 0.020, 0.024, 0.051, 1.0);
     raven.Rwindow_set_close_callback(app.window, &fns.on_window_close, null);
     window_input.seridian_window_input_install(app.window);

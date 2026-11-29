@@ -18,6 +18,7 @@ extern "c" fn rename(from: [*c]const u8, to: [*c]const u8) c_int;
 
 pub const UI_STATE_MAX_TRACKS = 8;
 pub const UI_STATE_NAME_CAPACITY = 64;
+pub const UI_STATE_TITLE_CAPACITY = 160;
 /// Eight tracks, a 127-byte device name and up to UI_STATE_MAX_NOTES piano roll notes need more than 4096.
 pub const UI_STATE_JSON_CAPACITY = 32768;
 pub const UI_STATE_DEVICE_CAPACITY = 128;
@@ -58,6 +59,8 @@ pub const UiAudioState = extern struct {
 
 /// What the main window shows, as opposed to what the engine holds.
 pub const UiView = extern struct {
+    /// The title of the main window.
+    title: [UI_STATE_TITLE_CAPACITY]u8,
     /// 1 when the docked mixer is wanted (it may still be collapsed while the Mixer window is open).
     mixer_shown: c_int,
     /// 1 while the arrangement shows its "No clips in this session yet" hint.
@@ -199,7 +202,9 @@ pub export fn ui_state_format(state: ?*const UiState, buffer: [*c]u8, buffer_siz
     cursor_put(&cursor, ",\"backend\":");
     cursor_put_json_string(&cursor, &s.audio.backend);
     cursor_put(&cursor, "}");
-    cursor_printf(&cursor, ",\"view\":{\"mixer\":%s,\"arrangement\":{\"empty_hint\":%s,\"midi_clips\":%d,\"preview_notes\":%d},\"ruler\":{\"bar_seconds\":%.3f,\"beats_per_bar\":%d}}}", .{
+    cursor_put(&cursor, ",\"view\":{\"title\":");
+    cursor_put_json_string(&cursor, &s.view.title);
+    cursor_printf(&cursor, ",\"mixer\":%s,\"arrangement\":{\"empty_hint\":%s,\"midi_clips\":%d,\"preview_notes\":%d},\"ruler\":{\"bar_seconds\":%.3f,\"beats_per_bar\":%d}}}", .{
         yes_no(s.view.mixer_shown),
         yes_no(s.view.empty_hint),
         s.view.midi_clips,
