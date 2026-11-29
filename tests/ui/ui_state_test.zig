@@ -248,6 +248,23 @@ test "L6: format reports the mixer density and how many tracks are shown" {
     try expectContains(out.text, "\"compact\":false,\"visible_tracks\":8}}");
 }
 
+test "format reports the mixer mode wanted and the layout shown (hidden, compact, full)" {
+    var json: [ui_state.UI_STATE_JSON_CAPACITY]u8 = undefined;
+    var state = sampleState();
+    state.view.mixer_mode = 2;
+    state.view.mixer_layout = 1;
+    var out = format(&state, &json);
+    try expectContains(out.text, "\"mixer_mode\":\"full\",\"mixer_layout\":\"compact\"");
+    state.view.mixer_mode = 0;
+    state.view.mixer_layout = 0;
+    out = format(&state, &json);
+    try expectContains(out.text, "\"mixer_mode\":\"hidden\",\"mixer_layout\":\"hidden\"");
+    state.view.mixer_mode = 1;
+    state.view.mixer_layout = 1;
+    out = format(&state, &json);
+    try expectContains(out.text, "\"mixer_mode\":\"compact\",\"mixer_layout\":\"compact\"");
+}
+
 test "L4: format reports the window title, escaped" {
     var json: [ui_state.UI_STATE_JSON_CAPACITY]u8 = undefined;
     var state = sampleState();

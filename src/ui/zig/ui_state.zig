@@ -80,7 +80,19 @@ pub const UiView = extern struct {
     /// 1 while the mixer is compact (trailing empty tracks hidden), and how many tracks the strips and lanes show.
     mixer_compact: c_int,
     visible_tracks: c_int,
+    /// The mixer mode asked for and the layout on screen, 0 hidden, 1 compact dock, 2 full (they differ when a short
+    /// window cannot hold the full mixer, or the Mixer window is open).
+    mixer_mode: c_int,
+    mixer_layout: c_int,
 };
+
+fn mixerModeName(mode: c_int) []const u8 {
+    return switch (mode) {
+        0 => "hidden",
+        1 => "compact",
+        else => "full",
+    };
+}
 
 pub const UiState = extern struct {
     playing: c_int,
@@ -213,7 +225,7 @@ pub export fn ui_state_format(state: ?*const UiState, buffer: [*c]u8, buffer_siz
     cursor_put(&cursor, "}");
     cursor_put(&cursor, ",\"view\":{\"title\":");
     cursor_put_json_string(&cursor, &s.view.title);
-    cursor_printf(&cursor, ",\"mixer\":%s,\"arrangement\":{\"empty_hint\":%s,\"midi_clips\":%d,\"preview_notes\":%d,\"seconds\":%.3f,\"preview_rebuilds\":%d},\"ruler\":{\"bar_seconds\":%.3f,\"beats_per_bar\":%d,\"beat_unit\":%d},\"compact\":%s,\"visible_tracks\":%d}}", .{
+    cursor_printf(&cursor, ",\"mixer\":%s,\"arrangement\":{\"empty_hint\":%s,\"midi_clips\":%d,\"preview_notes\":%d,\"seconds\":%.3f,\"preview_rebuilds\":%d},\"ruler\":{\"bar_seconds\":%.3f,\"beats_per_bar\":%d,\"beat_unit\":%d}", .{
         yes_no(s.view.mixer_shown),
         yes_no(s.view.empty_hint),
         s.view.midi_clips,
@@ -223,6 +235,10 @@ pub export fn ui_state_format(state: ?*const UiState, buffer: [*c]u8, buffer_siz
         s.view.ruler_bar_seconds,
         s.view.beats_per_bar,
         s.view.beat_unit,
+    });
+    cursor_printf(&cursor, ",\"mixer_mode\":\"%s\",\"mixer_layout\":\"%s\",\"compact\":%s,\"visible_tracks\":%d}}", .{
+        @as([*c]const u8, mixerModeName(s.view.mixer_mode).ptr),
+        @as([*c]const u8, mixerModeName(s.view.mixer_layout).ptr),
         yes_no(s.view.mixer_compact),
         s.view.visible_tracks,
     });
