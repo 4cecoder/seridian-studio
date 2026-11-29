@@ -6,7 +6,7 @@
 # kills only the pid it started.
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
-#   tests: time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
+#   tests: export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
@@ -642,7 +642,30 @@ test_time_signature() {
     "$CLI" timesig 4/4 >/dev/null 2>&1
 }
 
-ALL="time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
+test_export_is_bounded() {
+    echo "== an export of a huge session is refused at once, a normal one has a tail (B44)"
+    local t reply start elapsed out="$WORK/b44.wav" frames
+    for t in 1 2 3 4 5 6 7 8; do "$CLI" clear "$t" >/dev/null 2>&1; done
+    "$CLI" bpm 120 >/dev/null 2>&1
+    "$CLI" note 2 64 1000000 1 >/dev/null 2>&1
+    start=$(date +%s)
+    reply="$("$CLI" export "$out" 2>&1)"
+    elapsed=$(( $(date +%s) - start ))
+    case "$reply" in *"30 minute export limit"*) pass "refused: $reply" ;; *) fail "export answered '$reply'" ;; esac
+    [ "$elapsed" -lt 10 ] && pass "answered in ${elapsed} s" || fail "took ${elapsed} s"
+    [ ! -e "$out" ] && pass "no WAV left behind" || fail "a WAV was left behind"
+    [ "$("$CLI" bpm 121 2>&1)" = "ok" ] && pass "the app still answers" || fail "the app does not answer"
+    "$CLI" clear 2 >/dev/null 2>&1
+    "$CLI" note 2 64 0 4 >/dev/null 2>&1
+    reply="$("$CLI" export "$out" 2>&1)"
+    case "$reply" in "ok peak "*) pass "a normal session exports: $reply" ;; *) fail "normal export: '$reply'" ;; esac
+    # 4 beats at 121 bpm end at 1.98 s, plus the 2 s tail
+    frames="$(python3 -I -c "import wave,sys; w=wave.open(sys.argv[1]); print(round(w.getnframes()/w.getframerate(),1))" "$out" 2>/dev/null)"
+    [ "$frames" = "4.0" ] && pass "its length is the end of the note plus the tail: $frames s" || fail "length $frames s, wanted 4.0"
+    "$CLI" clear 2 >/dev/null 2>&1; "$CLI" bpm 120 >/dev/null 2>&1
+}
+
+ALL="export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"

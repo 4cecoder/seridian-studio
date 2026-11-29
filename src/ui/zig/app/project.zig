@@ -453,7 +453,10 @@ pub fn export_wav() void {
         _ = libc.snprintf(&message, message.len, "Exported WAV to %s", path);
         fns.set_status(&message);
     } else {
-        fns.set_status("Could not export WAV");
+        var message: [320]u8 = undefined;
+        const cause: [*c]const u8 = ext.project_last_error();
+        _ = libc.snprintf(&message, message.len, "Could not export WAV: %s", @as([*c]const u8, if (cause != null and cause[0] != 0) cause else "unknown cause"));
+        fns.set_status(&message);
     }
 }
 

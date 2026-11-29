@@ -24,6 +24,7 @@ pub fn describe(buf: []u8, err: anyerror) []const u8 {
         error.DiskQuota => "disk quota exceeded",
         error.FileBusy => "file is busy",
         error.SymLinkLoop => "too many symbolic links",
+        error.ExportTooLong => "the session is longer than the 30 minute export limit",
         error.BadPathName, error.InvalidUtf8 => "invalid path",
         else => std.fmt.bufPrint(buf, "unexpected error ({s})", .{@errorName(err)}) catch "unexpected error",
     };
@@ -57,6 +58,7 @@ test "describe: common causes in plain words" {
         .{ .err = error.PathAlreadyExists, .text = "already exists" },
         .{ .err = error.ProjectNotFound, .text = "no project.daw in that folder" },
         .{ .err = error.DiskQuota, .text = "disk quota exceeded" },
+        .{ .err = error.ExportTooLong, .text = "the session is longer than the 30 minute export limit" },
     };
     for (cases) |case| try std.testing.expectEqualStrings(case.text, describe(&buf, case.err));
     try std.testing.expectEqualStrings("unexpected error (Unheard)", describe(&buf, error.Unheard));

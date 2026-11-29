@@ -39,6 +39,40 @@ export fn audio_export_last_peak() callconv(.c) f32 {
     return g_last_peak;
 }
 
+/// Silence kept after the last note or clip, in seconds, so a reverb or release is not cut off.
+pub const export_tail_seconds: f64 = 2.0;
+
+/// The longest export, in seconds. The render runs on the UI thread, so a session that would take longer is refused
+/// with a message instead of freezing the app (docs/QA.md B44; a real background export is B18).
+pub const max_export_seconds: f64 = 1800.0;
+
+/// Length used when the session holds nothing to render.
+pub const empty_export_seconds: f64 = 10.0;
+
+pub const ExportPlanError = error{ExportTooLong};
+
+/// How many seconds an automatic export renders: the end of the content plus `export_tail_seconds`, or
+/// `empty_export_seconds` for an empty session. `ExportTooLong` when that is more than `max_export_seconds`, or the
+/// end is not a finite number.
+pub fn plannedSeconds(content_end_seconds: f64) ExportPlanError!f64 {
+    if (!std.math.isFinite(content_end_seconds)) return error.ExportTooLong;
+    if (content_end_seconds <= 0.0) return empty_export_seconds;
+    const wanted = content_end_seconds + export_tail_seconds;
+    if (wanted > max_export_seconds) return error.ExportTooLong;
+    return wanted;
+}
+
+test "plannedSeconds: content end plus a tail, 10 s when empty, refused beyond 30 minutes (B44)" {
+    try std.testing.expectEqual(@as(f64, 10.0), try plannedSeconds(0.0));
+    try std.testing.expectEqual(@as(f64, 10.0), try plannedSeconds(-3.0));
+    try std.testing.expectEqual(@as(f64, 102.0), try plannedSeconds(100.0));
+    try std.testing.expectEqual(max_export_seconds, try plannedSeconds(max_export_seconds - export_tail_seconds));
+    try std.testing.expectError(error.ExportTooLong, plannedSeconds(max_export_seconds - export_tail_seconds + 0.5));
+    try std.testing.expectError(error.ExportTooLong, plannedSeconds(500000.0));
+    try std.testing.expectError(error.ExportTooLong, plannedSeconds(std.math.inf(f64)));
+    try std.testing.expectError(error.ExportTooLong, plannedSeconds(std.math.nan(f64)));
+}
+
 /// Export engine mix to WAV file
 /// Returns number of frames written, or error
 pub fn exportToWav(
@@ -52,12 +86,12 @@ pub fn exportToWav(
     // Calculate duration
     var end_time = config.end_time;
     if (end_time <= config.start_time) {
-        // Auto-detect from clips - find latest clip end
-        end_time = getProjectDuration(engine);
-        if (end_time <= 0) {
-            log.warn("No clips found, exporting 10 seconds of silence/instruments", .{});
-            end_time = 10.0;
-        }
+        // Auto-detect from the clips and notes: their end plus a tail, refused when it would run too long
+        const content_end = getProjectDuration(engine);
+        if (content_end <= 0) log.warn("No clips found, exporting 10 seconds of silence/instruments", .{});
+        end_time = config.start_time + try plannedSeconds(content_end - config.start_time);
+    } else if (end_time - config.start_time > max_export_seconds) {
+        return error.ExportTooLong;
     }
 
     const duration = end_time - config.start_time;
@@ -329,6 +363,27 @@ test "export WAV data size equals frames * channels * 2" {
     const info = try readExport(path, &out);
     try testing.expectEqual(info.frames, frames);
     try testing.expectEqual(@as(u32, @intCast(frames * 2 * 2)), info.data_size);
+}
+
+test "a session whose notes end beyond the export limit is refused at once with its cause (B44)" {
+    const testing = std.testing;
+    var engine = try AudioEngine.init(testing.allocator, .{ .sample_rate = 48000, .buffer_size = 512 });
+    defer engine.deinit();
+
+    const track: usize = 4;
+    midi_clip.midi_clip_clear(@intCast(track));
+    defer midi_clip.midi_clip_clear(@intCast(track));
+    try testing.expect(midi_clip.midi_clip_add_note(@intCast(track), 1.0e6, 1.0, 60, 100) != 0);
+
+    const path = "test_export_toolong.wav";
+    defer std.Io.Dir.cwd().deleteFile(sys.io(), path) catch {};
+    try testing.expectError(error.ExportTooLong, exportToWav(&engine, path, .{ .sample_rate = 48000 }));
+    try testing.expectError(error.ExportTooLong, exportToWav(&engine, path, .{ .sample_rate = 48000, .end_time = 1.0e6 }));
+    // the C entry point reports the cause the control socket prints
+    try testing.expectEqual(@as(c_int, -1), audio_export_wav(@ptrCast(&engine), path, 0.0, 16));
+    try testing.expectEqualStrings("the session is longer than the 30 minute export limit", std.mem.span(file_error.lastCause()));
+    // no half-written file is left behind
+    try testing.expectError(error.FileNotFound, std.Io.Dir.cwd().access(sys.io(), path, .{}));
 }
 
 test "export renders MIDI instruments without moving the transport" {

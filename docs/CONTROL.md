@@ -188,7 +188,7 @@ and lanes with the saved ones; a project file written before these were saved op
 |---------|-------|
 | `save PATH` | `ok`. Creates the folder (and parents), then writes `project.daw` and the per-track MIDI files. |
 | `open PATH` | `ok`. Replaces the session with the one in the folder and stops playback. |
-| `export PATH` | `ok peak P` (P is the peak of the 16-bit stereo WAV, three decimals). Playback must be stopped: `stop playback before exporting`. |
+| `export PATH` | `ok peak P` (P is the peak of the 16-bit stereo WAV, three decimals). Playback must be stopped: `stop playback before exporting`. The WAV is as long as the last note or clip ends plus a 2 s tail (10 s for an empty session). A session that would need more than 30 minutes is refused at once with `error: could not export the WAV to PATH: the session is longer than the 30 minute export limit` and no file is written (the render runs on the UI thread, so a longer one would freeze the app; QA B44, a background export is B18). |
 
 A failure names the path and the cause from the operating system or the engine. Errors for files (the text is
 checked against the app by the e2e test `doc_error_texts`):
@@ -210,7 +210,7 @@ Writing the session can also fail after the folder exists: `error: could not sav
 
 Causes include `permission denied`, `no such file or directory`, `not a directory`, `is a directory`,
 `no space left on the device`, `read-only file system`, `file name too long`, `already exists`, `invalid path`, `file is busy`,
-`no project.daw in that folder`. A cause without a plain wording is reported as `unexpected error (Name)`.
+`no project.daw in that folder`. `the session is longer than the 30 minute export limit`. A cause without a plain wording is reported as `unexpected error (Name)`.
 
 ### Errors that apply to every command
 
