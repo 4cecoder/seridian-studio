@@ -180,7 +180,7 @@ pub fn actionLabel(action: Action) []const u8 {
         .popout_piano_roll => "Pop out Piano Roll",
         .popout_mixer => "Pop out Mixer",
         .toggle_fullscreen => "Maximize / restore window",
-        .toggle_mixer => "Show / hide Mixer",
+        .toggle_mixer => "Mixer: hidden, compact, full",
     };
 }
 
@@ -432,11 +432,11 @@ test "lookup: mixer popout" {
     try testing.expectEqual(Action.none, lookup('M', modifier_shift));
 }
 
-test "L1: Ctrl+M shows or hides the docked mixer, and the help lists it under View" {
+test "L1: Ctrl+M cycles the docked mixer hidden, compact, full, and the help lists it under View" {
     try testing.expectEqual(Action.toggle_mixer, lookup('M', piano_math.modifier_ctrl));
     var buf: [help_capacity]u8 = undefined;
     const text = try renderHelp(&buf, .linux_windows);
-    try testing.expect(std.mem.indexOf(u8, text, "Ctrl+M  Show / hide Mixer") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "Ctrl+M  Mixer: hidden, compact, full") != null);
     const view_at = std.mem.indexOf(u8, text, "VIEW").?;
     try testing.expect(std.mem.indexOf(u8, text, "Ctrl+M").? > view_at);
 }
@@ -450,7 +450,7 @@ test "U12: Super+M and Cmd+M are not the mixer toggle; on macOS it is the Contro
     try testing.expectEqual(Action.popout_mixer, lookup('M', piano_math.modifier_super | modifier_shift));
     var buf: [help_capacity]u8 = undefined;
     const mac = try renderHelp(&buf, .macos);
-    try testing.expect(std.mem.indexOf(u8, mac, "Ctrl+M  Show / hide Mixer") != null);
+    try testing.expect(std.mem.indexOf(u8, mac, "Ctrl+M  Mixer: hidden, compact, full") != null);
     try testing.expect(std.mem.indexOf(u8, mac, "Cmd+M") == null);
     try testing.expect(std.mem.indexOf(u8, mac, "Cmd+Shift+M  ") != null);
 }
@@ -566,7 +566,7 @@ test "help: Linux render says Ctrl, never Cmd; macOS says Cmd" {
     const mac = try renderHelp(&buf2, .macos);
     // the one exception is the mixer toggle, which is the Control key on macOS because Cmd+M minimizes (U12)
     var left = std.mem.count(u8, mac, "Ctrl");
-    left -= std.mem.count(u8, mac, "Ctrl+M  Show / hide Mixer");
+    left -= std.mem.count(u8, mac, "Ctrl+M  Mixer: hidden, compact, full");
     try testing.expectEqual(@as(usize, 0), left);
     try testing.expect(std.mem.indexOf(u8, mac, "Cmd+Shift+S  ") != null);
 }
