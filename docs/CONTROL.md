@@ -215,8 +215,9 @@ loads half of a damaged file in silence. It does one of two things:
 1. It refuses: `error: could not open the session PATH: <cause>`, the status bar says `Could not open the session: <cause>`,
    and the session in memory is untouched (notes, mixer and tempo are as they were). This is for a `project.daw` that
    cannot be a project file: `project.daw is empty` (also only blanks), `project.daw is not a text file` (a NUL byte),
-   `project.daw has no [Project] section`, `project.daw is larger than 256 KB`. No track file is read before
-   `project.daw` is accepted.
+   `project.daw has no [Project] section`, `project.daw is larger than 256 KB`, `project.daw is not a regular file`
+   (a FIFO, device or folder: it is looked at with stat and never opened, so it cannot block the app). No track file is
+   read before `project.daw` is accepted.
 2. It loads what is valid and says what it left out: the reply is `ok loaded with problems: <what>` and the status bar
    `Loaded with problems: <what>` (about 10 s). The list is cut with `...` at 160 characters. What is not valid keeps its
    default (`project.daw`) or its track stays empty (`midi_trackN.bin`):
@@ -226,10 +227,21 @@ loads half of a damaged file in silence. It does one of two things:
      and gains, automation points `beat:value`, at most 128 per lane);
    - keys and sections a whole file always has: `bpm is missing`, `master_volume is missing`, `tracks 3-8 are missing`
      (a cut file);
+   - a cut file: `save` writes `format = 2` as the first key of `[Project]` and `# end` as the last line. A file that
+     has `format = 2` (or more) but does not end with `# end` is `file looks cut off`, wherever the cut is (inside the
+     last track, or after the last complete line). Files from before the key, with no `format`, are not checked, so they
+     open without a false alarm; only the missing-tracks check applies to them. A cut that loses only the final newline
+     loses nothing and is a plain `ok`;
+   - a track file that is not a regular file (FIFO, device, folder): `midi_track3.bin: is not a regular file`;
    - a track file that is empty, cut or the wrong size (16 bytes plus 19 per note), has a damaged clip header, more than
      200000 notes, or a note with a start outside 0..1000000 beats, a length that is not above 0, a pitch or velocity above
      127 or a muted flag other than 0 or 1: `midi_track3.bin: truncated`, `midi_track3.bin: a note has a pitch above 127`.
      A damaged track file is not loaded at all, never in part, and the track's old notes are cleared like any other.
+
+   A session that loads with problems opens dirty (`view.dirty` true, dot in the title) because it differs from its file:
+   the close prompt fires and the damaged original is only replaced when the user saves. A refused open leaves the
+   dirty flag as it was. (QA B47, B48, U31; e2e `special_files_do_not_block`, `cut_project_is_never_plain_ok`,
+   `dirty_after_damaged_open`.)
 
    A session without problems still answers a plain `ok`. A missing `midi_trackN.bin` is not a problem (the track has no
    notes). Unknown keys and sections are ignored, so a newer file still opens. (QA B13, B14; e2e `corrupt_midi_is_reported`,
