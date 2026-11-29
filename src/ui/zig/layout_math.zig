@@ -34,10 +34,11 @@ pub fn modeOf(shown: bool, slim: bool) MixerMode {
 pub const lane_height: f32 = 96.0;
 /// What the arrangement panel takes above and below its lanes: tabs, header row, ruler, padding.
 pub const arrangement_chrome: f32 = 112.0;
-/// Tracks the arrangement is guaranteed room for.
-pub const min_arrangement_lanes: usize = 5;
+/// Track lanes the arrangement is guaranteed room for (U17: five lanes made the full mixer unreachable below about
+/// 1195 px of window height; the lanes scroll, so a lane and three quarters is the floor).
+pub const min_arrangement_lanes: f32 = 1.75;
 /// The share of the body the arrangement is guaranteed, when that is more than the lanes need.
-pub const min_arrangement_share: f32 = 0.55;
+pub const min_arrangement_share: f32 = 0.40;
 /// Natural height of the full mixer panel.
 pub const full_mixer_height: f32 = 360.0;
 /// Height of the compact dock: one 28 px row and the panel padding.
@@ -55,8 +56,8 @@ pub fn bodyHeight(window_height: f32) f32 {
 /// The least the arrangement is given: `min_arrangement_lanes` lanes (fewer when the session has fewer tracks) or
 /// `min_arrangement_share` of the body, whichever is larger.
 pub fn arrangementMin(body: f32, track_count: usize) f32 {
-    const lanes = @min(min_arrangement_lanes, @max(track_count, 1));
-    return @max(@as(f32, @floatFromInt(lanes)) * lane_height + arrangement_chrome, min_arrangement_share * body);
+    const lanes = @min(min_arrangement_lanes, @as(f32, @floatFromInt(@max(track_count, 1))));
+    return @max(lanes * lane_height + arrangement_chrome, min_arrangement_share * body);
 }
 
 /// How the body is split.
@@ -362,14 +363,14 @@ test "planBody: a tall window keeps the full mixer, a short one falls back to th
     try testing.expectEqual(MixerMode.compact, short.mode);
     try testing.expectEqual(compact_dock_height, short.mixer_height);
     const at_1040 = planBody(808.0, .full, 8);
-    try testing.expectEqual(MixerMode.compact, at_1040.mode);
+    try testing.expectEqual(MixerMode.full, at_1040.mode);
 }
 
-test "planBody: the arrangement minimum is five lanes or 55 percent of the body, whichever is larger" {
-    try testing.expectEqual(@as(f32, 5.0 * lane_height + arrangement_chrome), arrangementMin(1000.0, 8));
-    try testing.expectEqual(@as(f32, 0.55 * 2000.0), arrangementMin(2000.0, 8));
-    // fewer than five tracks need fewer lanes
-    try testing.expectEqual(@as(f32, 2.0 * lane_height + arrangement_chrome), arrangementMin(400.0, 2));
+test "planBody: the arrangement minimum is 1.75 lanes or 40 percent of the body, whichever is larger" {
+    try testing.expectEqual(@as(f32, 1.75 * lane_height + arrangement_chrome), arrangementMin(500.0, 8));
+    try testing.expectEqual(@as(f32, 0.40 * 2000.0), arrangementMin(2000.0, 8));
+    // a session with one track needs one lane
+    try testing.expectEqual(@as(f32, 1.0 * lane_height + arrangement_chrome), arrangementMin(400.0, 1));
 }
 
 test "planBody: sweeping window sizes 760..2560 x 600..1440, the arrangement minimum is always respected" {
@@ -424,4 +425,14 @@ test "chipWidth: the text plus the padding on both sides, far less than a transp
     try testing.expectEqual(@as(f32, 56.0 + 16.0), chipWidth(56.0));
     try testing.expect(chip_text_size < 13.0);
     try testing.expect(chipWidth(60.0) < 100.0);
+}
+
+test "U17 planBody: Full is reachable at common window heights (900 and 920 px, eight tracks), and a short window still falls back" {
+    for ([_]f32{ 900.0, 920.0, 1020.0, 1080.0 }) |height| {
+        const plan = planBody(bodyHeight(height), .full, 8);
+        try testing.expectEqual(MixerMode.full, plan.mode);
+        try testing.expect(plan.arrangement_height >= arrangementMin(bodyHeight(height), 8));
+    }
+    try testing.expectEqual(MixerMode.compact, planBody(bodyHeight(860.0), .full, 8).mode);
+    try testing.expectEqual(MixerMode.compact, planBody(bodyHeight(700.0), .full, 8).mode);
 }

@@ -7,16 +7,14 @@
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
 #   tests: view_fits_content, chooser_defaults, cli_times_out, status_bar, dirty_marker, view_is_saved, export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, mixer_modes, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
-# E2E_BIN_DIR points the run at another build (to see a test fail on an old binary).
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
 set -u
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-BIN="${E2E_BIN_DIR:-$ROOT/zig-out/bin}"
-CLI="$BIN/seridian"
-APP="$BIN/seridian-studio-headless"
+CLI="$ROOT/zig-out/bin/seridian"
+APP="$ROOT/zig-out/bin/seridian-studio-headless"
 PASSED=0
 FAILED=0
 APP_PID=""
@@ -661,8 +659,8 @@ test_mixer_modes() {
     reply="$("$CLI" view full 2>&1)"
     [ "$reply" = "ok mixer full (mixer shown)" ] && pass "view full keeps its reply: $reply" || fail "view full: '$reply'"
     [ "$(wait_text '.view.mixer_mode' full)" = "full" ] && pass "view full asks for the full mixer" || fail "mode after view full: $(state_field '.view.mixer_mode')"
-    # 920 px is too short to keep the arrangement its minimum next to the full mixer (layout_math.planBody)
-    [ "$(wait_text '.view.mixer_layout' compact)" = "compact" ] && pass "which a 920 px window shows as the compact dock" || fail "layout after view full: $(state_field '.view.mixer_layout')"
+    # 920 px keeps the arrangement its minimum (a lane and three quarters) next to the full mixer (U17, layout_math.planBody)
+    [ "$(wait_text '.view.mixer_layout' full)" = "full" ] && pass "which a 920 px window lays out as the full mixer (U17)" || fail "layout after view full: $(state_field '.view.mixer_layout')"
     reply="$("$CLI" view arrange 2>&1)"
     [ "$reply" = "ok mixer hidden" ] && [ "$(wait_text '.view.mixer_mode' hidden)" = "hidden" ] && [ "$(state_field '.view.mixer_layout')" = "hidden" ] && pass "view arrange hides it: mode and layout hidden" || fail "view arrange: '$reply' mode $(state_field '.view.mixer_mode')"
     reply="$("$CLI" view toggle 2>&1)"
@@ -843,7 +841,7 @@ test_view_fits_content() {
     for t in 1 2 3 4 5 6 7 8; do "$CLI" clear "$t" >/dev/null 2>&1; done
 }
 
-ALL="view_fits_content meters_move_in_playback mixer_modes view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer status_bar dirty_marker cli_times_out chooser_defaults"
+ALL="meters_move_in_playback mixer_modes view_fits_content view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer status_bar dirty_marker cli_times_out chooser_defaults"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"
