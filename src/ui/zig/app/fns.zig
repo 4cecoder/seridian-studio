@@ -59,6 +59,7 @@ pub const time_signature_changed = widgets.time_signature_changed;
 pub const on_bpm_changed = widgets.on_bpm_changed;
 pub const on_timeline_time = widgets.on_timeline_time;
 pub const on_timeline_selection = widgets.on_timeline_selection;
+pub const on_timeline_activated = widgets.on_timeline_activated;
 pub const on_clip_changed = widgets.on_clip_changed;
 pub const on_clip_removed = widgets.on_clip_removed;
 pub const update_clip_panel = widgets.update_clip_panel;

@@ -179,7 +179,8 @@ test "format writes piano roll notes" {
     try expect(out.written > 0);
     try expectContains(out.text, "\"piano_roll\":{\"track\":1,\"note_count\":2,\"notes\":[" ++
         "{\"pitch\":60,\"start_beat\":1.500,\"length_beats\":0.500,\"selected\":true}," ++
-        "{\"pitch\":64,\"start_beat\":2.000,\"length_beats\":1.000,\"selected\":false}]}");
+        "{\"pitch\":64,\"start_beat\":2.000,\"length_beats\":1.000,\"selected\":false}]," ++
+        "\"view\":{\"start_beat\":0.000,\"px_per_beat\":0.000,\"top_pitch\":0}}");
 }
 
 test "format piano roll empty track" {
@@ -187,7 +188,7 @@ test "format piano roll empty track" {
     const state = sampleState();
     const out = format(&state, &json);
     try expect(out.written > 0);
-    try expectContains(out.text, "\"piano_roll\":{\"track\":0,\"note_count\":0,\"notes\":[]}");
+    try expectContains(out.text, "\"piano_roll\":{\"track\":0,\"note_count\":0,\"notes\":[],\"view\":{\"start_beat\":0.000,\"px_per_beat\":0.000,\"top_pitch\":0}}");
 }
 
 test "format caps piano roll notes" {
@@ -240,12 +241,19 @@ test "L6: format reports the mixer density and how many tracks are shown" {
     var state = sampleState();
     state.view.mixer_compact = 1;
     state.view.visible_tracks = 3;
+    state.view.right_card = 1;
     var out = format(&state, &json);
-    try expectContains(out.text, "\"compact\":true,\"visible_tracks\":3}}");
+    try expectContains(out.text, "\"compact\":true,\"visible_tracks\":3,\"right_card\":\"quick_start\"}}");
+    state.view.right_card = 0;
+    out = format(&state, &json);
+    try expectContains(out.text, "\"right_card\":\"clip_info\"");
+    state.view.right_card = 2;
+    out = format(&state, &json);
+    try expectContains(out.text, "\"right_card\":\"none\"");
     state.view.mixer_compact = 0;
     state.view.visible_tracks = 8;
     out = format(&state, &json);
-    try expectContains(out.text, "\"compact\":false,\"visible_tracks\":8}}");
+    try expectContains(out.text, "\"compact\":false,\"visible_tracks\":8,\"right_card\":\"none\"}}");
 }
 
 test "format reports the mixer mode wanted and the layout shown (hidden, compact, full)" {
@@ -293,14 +301,14 @@ test "L2: format reports what the arrangement shows" {
     var state = sampleState();
     state.view.empty_hint = 1;
     var out = format(&state, &json);
-    try expectContains(out.text, "\"mixer\":false,\"arrangement\":{\"empty_hint\":true,\"midi_clips\":0,\"preview_notes\":0,\"seconds\":0.000,\"preview_rebuilds\":0},");
+    try expectContains(out.text, "\"mixer\":false,\"arrangement\":{\"empty_hint\":true,\"midi_clips\":0,\"preview_notes\":0,\"seconds\":0.000,\"preview_rebuilds\":0,\"visible_start\":0.000,\"visible_end\":0.000},");
     state.view.empty_hint = 0;
     state.view.midi_clips = 2;
     state.view.preview_notes = 791;
     state.view.arrangement_seconds = 356.0;
     state.view.preview_rebuilds = 5;
     out = format(&state, &json);
-    try expectContains(out.text, "\"arrangement\":{\"empty_hint\":false,\"midi_clips\":2,\"preview_notes\":791,\"seconds\":356.000,\"preview_rebuilds\":5}");
+    try expectContains(out.text, "\"arrangement\":{\"empty_hint\":false,\"midi_clips\":2,\"preview_notes\":791,\"seconds\":356.000,\"preview_rebuilds\":5,\"visible_start\":0.000,\"visible_end\":0.000}");
 }
 
 test "format writes the status bar text" {

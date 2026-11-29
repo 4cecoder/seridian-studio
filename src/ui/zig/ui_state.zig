@@ -93,6 +93,8 @@ pub const UiView = extern struct {
     /// window cannot hold the full mixer, or the Mixer window is open).
     mixer_mode: c_int,
     mixer_layout: c_int,
+    /// The card at the top of the right panel: 0 the selected clip's info, 1 the quick start, 2 none (U25).
+    right_card: c_int,
     /// What the status bar says right now (empty when it shows its hint), docs/QA.md B46.
     status: [UI_STATE_STATUS_CAPACITY]u8,
     /// 1 when the session has changes that were not saved (the header and the window title carry a dot, U15).
@@ -103,6 +105,14 @@ pub const UiView = extern struct {
     export_folder: [UI_STATE_PATH_CAPACITY]u8,
     export_name: [UI_STATE_EXPORT_NAME_CAPACITY]u8,
 };
+
+fn rightCardName(card: c_int) [:0]const u8 {
+    return switch (card) {
+        0 => "clip_info",
+        1 => "quick_start",
+        else => "none",
+    };
+}
 
 fn mixerModeName(mode: c_int) []const u8 {
     return switch (mode) {
@@ -274,11 +284,12 @@ pub export fn ui_state_format(state: ?*const UiState, buffer: [*c]u8, buffer_siz
         s.view.beats_per_bar,
         s.view.beat_unit,
     });
-    cursor_printf(&cursor, ",\"mixer_mode\":\"%s\",\"mixer_layout\":\"%s\",\"compact\":%s,\"visible_tracks\":%d}}", .{
+    cursor_printf(&cursor, ",\"mixer_mode\":\"%s\",\"mixer_layout\":\"%s\",\"compact\":%s,\"visible_tracks\":%d,\"right_card\":\"%s\"}}", .{
         @as([*c]const u8, mixerModeName(s.view.mixer_mode).ptr),
         @as([*c]const u8, mixerModeName(s.view.mixer_layout).ptr),
         yes_no(s.view.mixer_compact),
         s.view.visible_tracks,
+        @as([*c]const u8, rightCardName(s.view.right_card).ptr),
     });
 
     if (cursor.overflow != 0) return -1;

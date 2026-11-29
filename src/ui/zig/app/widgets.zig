@@ -453,6 +453,7 @@ pub fn refresh_midi_blocks(dirty_track: ?c_int) void {
         }
     }
     update_arrangement_length();
+    update_right_card();
 }
 
 /// Makes the timeline as long as the music needs: the end of the last clip or note rounded up to a whole bar, plus
@@ -629,6 +630,79 @@ pub fn on_timeline_time(timeline: raven.Rid, seconds: f64, user_data: ?*anyopaqu
     clear_status(); // a seek leaves no old transport message ("Stopped at the beginning") standing
 }
 
+/// The clip or MIDI clip on the timeline with this item, as the card at the top of the right panel shows it.
+const ClipFacts = struct { track: c_int, start: f64, length: f64, notes: c_int, is_midi: bool };
+
+fn clip_facts(item: c_int, name_out: *[96]u8) ?ClipFacts {
+    if (item < 0) return null;
+    const binding = find_clip(item);
+    if (binding != null) {
+        const clip_name: [*c]const u8 = ext.track_get_clip_name(app.engine, binding.*.track, binding.*.engine_clip);
+        _ = libc.snprintf(name_out, name_out.len, "%s", if (clip_name != null and clip_name[0] != 0) clip_name else @as([*c]const u8, "Audio clip"));
+        return .{
+            .track = binding.*.track,
+            .start = ext.track_get_clip_start(app.engine, binding.*.track, binding.*.engine_clip),
+            .length = ext.track_get_clip_duration(app.engine, binding.*.track, binding.*.engine_clip),
+            .notes = 0,
+            .is_midi = false,
+        };
+    }
+    var i: c_int = 0;
+    while (i < st.midi_block_count) : (i += 1) {
+        const block = st.midi_blocks[@intCast(i)];
+        if (block.item != item) continue;
+        var fallback: [16]u8 = undefined;
+        _ = libc.snprintf(name_out, name_out.len, "%s", track_display_name(block.track, &fallback, fallback.len));
+        return .{ .track = block.track, .start = block.start_seconds, .length = block.end_seconds - block.start_seconds, .notes = ext.midi_clip_get_note_count(block.track), .is_midi = true };
+    }
+    return null;
+}
+
+/// Shows the card at the top of the Session tab for the selection: the clip's info (name, track, start, length,
+/// notes), the quick start for an empty session, or nothing (arrangement_math.rightCard).
+pub fn update_right_card() void {
+    if (app.quick_card == raven.R_INVALID_ID or app.info_card == raven.R_INVALID_ID) return;
+    var name: [96]u8 = undefined;
+    const facts = clip_facts(app.selected_item, &name);
+    const empty_session = arrangement_math.hintVisible(@intCast(total_audio_clips()), @intCast(st.midi_block_count));
+    const card = arrangement_math.rightCard(facts != null, empty_session);
+    app.right_card = @backingInt(card);
+    raven.Rwidget_set_visibility(app.quick_card, if (card == .quick_start) raven.R_VISIBLE else raven.R_COLLAPSED);
+    raven.Rwidget_set_visibility(app.info_card, if (card == .clip_info) raven.R_VISIBLE else raven.R_COLLAPSED);
+    const info = facts orelse return;
+    var fallback: [16]u8 = undefined;
+    var line: [96]u8 = undefined;
+    raven.Rlabel_set_text(app.info_title, &name);
+    _ = libc.snprintf(&line, line.len, "Track: %s", track_display_name(info.track, &fallback, fallback.len));
+    raven.Rlabel_set_text(app.info_track, &line);
+    _ = libc.snprintf(&line, line.len, "Start: bar %.1f (%.2f s)", arrangement_math.startBar(info.start, ruler_math.barStartSeconds(ruler_grid(), 2)), info.start);
+    raven.Rlabel_set_text(app.info_start, &line);
+    _ = libc.snprintf(&line, line.len, "Length: %.2f s", info.length);
+    raven.Rlabel_set_text(app.info_length, &line);
+    _ = libc.snprintf(&line, line.len, "Notes: %d", info.notes);
+    raven.Rlabel_set_text(app.info_notes, if (info.is_midi) @as([*c]const u8, &line) else @as([*c]const u8, ""));
+}
+
+fn total_audio_clips() c_int {
+    var total: c_int = 0;
+    var track: c_int = 0;
+    while (track < st.SERIDIAN_TRACK_COUNT) : (track += 1) total += ext.track_get_clip_count(app.engine, track);
+    return total;
+}
+
+/// A double click on a clip: its track becomes the selected one (the dock, the piano roll and the track FX follow),
+/// and a MIDI clip opens in the Piano Roll tab with its notes in view (U25).
+pub fn on_timeline_activated(timeline: raven.Rid, item: c_int, user_data: ?*anyopaque) callconv(.c) void {
+    _ = timeline;
+    _ = user_data;
+    var name: [96]u8 = undefined;
+    const facts = clip_facts(item, &name) orelse return;
+    fns.select_track(facts.track);
+    if (!facts.is_midi) return;
+    raven.Rtab_view_set_active(app.main_tab_view, st.SERIDIAN_MAIN_TAB_PIANO_ROLL);
+    fns.piano_focus_notes();
+}
+
 pub fn on_timeline_selection(timeline: raven.Rid, item: c_int, user_data: ?*anyopaque) callconv(.c) void {
     _ = item;
     _ = user_data;
@@ -667,6 +741,7 @@ pub fn on_clip_removed(timeline: raven.Rid, item: c_int, user_data: ?*anyopaque)
 }
 
 pub fn update_clip_panel() void {
+    update_right_card();
     if (app.clip_empty_hint == raven.R_INVALID_ID) return;
     const binding: [*c]const st.ClipBinding = selected_clip_binding();
     if (binding == null) {

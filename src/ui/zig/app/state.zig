@@ -199,6 +199,16 @@ pub const SeridianApp = extern struct {
     tab_view: Rid,
     clip_empty_hint: Rid,
     clip_controls: Rid,
+    /// The top of the Session tab: the quick start card, or the info of the selected clip (U25).
+    quick_card: Rid,
+    info_card: Rid,
+    info_title: Rid,
+    info_track: Rid,
+    info_start: Rid,
+    info_length: Rid,
+    info_notes: Rid,
+    /// Which of those shows, an arrangement_math.RightCard value (state reports it).
+    right_card: c_int,
     clip_title: Rid,
     clip_range: Rid,
     clip_gain: Rid,

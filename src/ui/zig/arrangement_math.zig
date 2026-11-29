@@ -369,3 +369,41 @@ test "U16 openView: content wider than 32 bars shows 32 bars from the first clip
     const short = openView(.{ .start = 0.0, .end = 20.0 }, 2.0, 180.0);
     try testing.expectApproxEqAbs(@as(f64, 20.5), short.end, 1e-9);
 }
+
+/// What the Session tab of the right panel shows at its top (U25).
+pub const RightCard = enum {
+    /// The selected clip: name, track, start, length, notes.
+    clip_info,
+    /// "Build your session": only while nothing is selected and the session has no clips and no notes.
+    quick_start,
+    /// Neither: a session that has content and nothing selected.
+    none,
+};
+
+/// A selected clip always shows its info. The quick start card is for an empty session only, so it never says
+/// "Open a saved session" over a loaded one.
+pub fn rightCard(clip_selected: bool, session_is_empty: bool) RightCard {
+    if (clip_selected) return .clip_info;
+    return if (session_is_empty) .quick_start else .none;
+}
+
+/// The bar (1 based, fractional) a clip starting at `start_seconds` starts in; 1.0 for an unusable bar length.
+pub fn startBar(start_seconds: f64, bar_seconds: f64) f64 {
+    if (!(std.math.isFinite(start_seconds) and std.math.isFinite(bar_seconds) and bar_seconds > 0.0)) return 1.0;
+    return @max(start_seconds, 0.0) / bar_seconds + 1.0;
+}
+
+test "U25 rightCard: clip info whenever a clip is selected, the quick start only for an empty session" {
+    try testing.expectEqual(RightCard.clip_info, rightCard(true, false));
+    try testing.expectEqual(RightCard.clip_info, rightCard(true, true));
+    try testing.expectEqual(RightCard.quick_start, rightCard(false, true));
+    try testing.expectEqual(RightCard.none, rightCard(false, false));
+}
+
+test "U25 startBar: bar 1 is the start, bar 9 is 16 s at 120 bpm, a bad bar length gives bar 1" {
+    try testing.expectEqual(@as(f64, 1.0), startBar(0.0, 2.0));
+    try testing.expectEqual(@as(f64, 9.0), startBar(16.0, 2.0));
+    try testing.expectEqual(@as(f64, 9.5), startBar(17.0, 2.0));
+    try testing.expectEqual(@as(f64, 1.0), startBar(16.0, 0.0));
+    try testing.expectEqual(@as(f64, 1.0), startBar(std.math.nan(f64), 2.0));
+}

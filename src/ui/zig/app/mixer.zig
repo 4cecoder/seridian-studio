@@ -51,6 +51,7 @@ pub fn build_arrangement() raven.Rid {
     raven.Rtimeline_set_changed_callback(app.timeline, &fns.on_clip_changed, null);
     raven.Rtimeline_set_removed_callback(app.timeline, &fns.on_clip_removed, null);
     raven.Rtimeline_set_selection_callback(app.timeline, &fns.on_timeline_selection, null);
+    raven.Rtimeline_set_activated_callback(app.timeline, &fns.on_timeline_activated, null);
     raven.Rslot_set_fill(app.timeline, 1.0);
     _ = raven.Rwidget_add_child(timeline_panel, app.timeline);
     raven.Rslot_set_fill(timeline_panel, 1.0);

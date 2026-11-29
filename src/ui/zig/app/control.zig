@@ -8,6 +8,7 @@ const libc = @import("libc.zig");
 const fns = @import("fns.zig");
 const palette = @import("../palette.zig");
 const ui_math = @import("../ui_math.zig");
+const arrangement_math = @import("../arrangement_math.zig");
 const piano_math = @import("../piano_math.zig");
 const ui_state = @import("../ui_state.zig");
 const window_input = @import("../window_input.zig");
@@ -558,6 +559,9 @@ pub export fn seridian_raven_run(engine: ?*anyopaque) callconv(.c) c_int {
     app.position_label = raven.R_INVALID_ID;
     app.project_label = raven.R_INVALID_ID;
     app.clip_empty_hint = raven.R_INVALID_ID;
+    app.quick_card = raven.R_INVALID_ID;
+    app.info_card = raven.R_INVALID_ID;
+    app.right_card = @backingInt(arrangement_math.RightCard.quick_start);
     app.selected_item = -1;
     app.master_gain = 0.75;
     app.piano_track = 0;

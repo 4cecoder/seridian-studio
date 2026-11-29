@@ -659,11 +659,28 @@ pub fn on_midi_track_changed(combo: raven.Rid, index: c_int, user_data: ?*anyopa
 
 pub fn build_session_tab() raven.Rid {
     const column: raven.Rid = fns.make_column(12.0);
-    _ = raven.Rwidget_add_child(column, fns.make_label("QUICK START", 12.0, &st.accent_cyan));
-    _ = raven.Rwidget_add_child(column, fns.make_label("Build your session", 17.0, null));
-    _ = raven.Rwidget_add_child(column, fns.make_wrapped_label("Open a saved session to load its tracks and clips. Create a blank session with New.", 12.0, &st.muted_text));
-    const open_button: raven.Rid = fns.add_button(column, "Open session folder", &fns.on_open_project, null, raven.R_BUTTON_PRIMARY);
+    // The quick start card shows for an empty session; the info of the selected clip takes its place (U25).
+    app.quick_card = fns.make_column(12.0);
+    _ = raven.Rwidget_add_child(app.quick_card, fns.make_label("QUICK START", 12.0, &st.accent_cyan));
+    _ = raven.Rwidget_add_child(app.quick_card, fns.make_label("Build your session", 17.0, null));
+    _ = raven.Rwidget_add_child(app.quick_card, fns.make_wrapped_label("Open a saved session to load its tracks and clips. Create a blank session with New.", 12.0, &st.muted_text));
+    const open_button: raven.Rid = fns.add_button(app.quick_card, "Open session folder", &fns.on_open_project, null, raven.R_BUTTON_PRIMARY);
     raven.Rwidget_set_tooltip(open_button, "Choose a folder containing a saved Seridian Studio session");
+    _ = raven.Rwidget_add_child(column, app.quick_card);
+    app.info_card = fns.make_column(6.0);
+    _ = raven.Rwidget_add_child(app.info_card, fns.make_label("CLIP", 12.0, &st.accent_cyan));
+    app.info_title = fns.make_label("", 17.0, null);
+    _ = raven.Rwidget_add_child(app.info_card, app.info_title);
+    app.info_track = fns.make_wrapped_label("", 12.0, &st.muted_text);
+    app.info_start = fns.make_wrapped_label("", 12.0, &st.muted_text);
+    app.info_length = fns.make_wrapped_label("", 12.0, &st.muted_text);
+    app.info_notes = fns.make_wrapped_label("", 12.0, &st.muted_text);
+    _ = raven.Rwidget_add_child(app.info_card, app.info_track);
+    _ = raven.Rwidget_add_child(app.info_card, app.info_start);
+    _ = raven.Rwidget_add_child(app.info_card, app.info_length);
+    _ = raven.Rwidget_add_child(app.info_card, app.info_notes);
+    raven.Rwidget_set_visibility(app.info_card, raven.R_COLLAPSED);
+    _ = raven.Rwidget_add_child(column, app.info_card);
 
     _ = raven.Rwidget_add_child(column, raven.Rwidget_create(raven.R_WIDGET_SEPARATOR));
     _ = raven.Rwidget_add_child(column, raven.Rwidget_create(raven.R_WIDGET_SEPARATOR));
