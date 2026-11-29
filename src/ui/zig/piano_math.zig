@@ -566,3 +566,79 @@ test "keyLetterFor is null for unmapped and out-of-range pitches" {
     try testing.expect(keyLetterFor(0, -1) == null);
     try testing.expect(keyLetterFor(125, 128) == null);
 }
+
+/// What the piano roll shows: its first beat, zoom and top pitch row.
+pub const NotesView = struct { start_beat: f64, px_per_beat: f64, top_pitch: i32 };
+
+/// The note range of a clip, in beats and pitches (`low` and `high` are both included).
+pub const NoteRange = struct { first_beat: f64, last_beat: f64, low: i32, high: i32 };
+
+/// The zoom the piano roll opens at when the notes fit (and the zoom it starts with).
+pub const default_px_per_beat: f64 = 40.0;
+/// The tightest zoom out when opening on notes: a clip wider than this still scrolls.
+pub const min_open_px_per_beat: f64 = 8.0;
+/// Beats left before the first note and after the last when opening on notes.
+pub const open_margin_beats: f64 = 1.0;
+/// The top pitch row when there are no notes (C6).
+pub const default_top_pitch: i32 = 84;
+
+/// The view that shows `range`: from a beat before the first note, zoomed out (never in past
+/// `default_px_per_beat`) until the notes up to a beat after the last fit `grid_width` pixels, at most
+/// `min_open_px_per_beat` out; the pitches centred in `height` pixels of `row_height` rows (a taller range shows
+/// from its highest pitch). Null range (no notes): the first beats at the default zoom and top pitch.
+pub fn notesView(range: ?NoteRange, grid_width: f32, height: f32, row_height: f32) NotesView {
+    const r = range orelse return .{ .start_beat = 0.0, .px_per_beat = default_px_per_beat, .top_pitch = default_top_pitch };
+    const first = @max(r.first_beat, 0.0);
+    const wanted_beats = @max(r.last_beat - first, 0.0) + 2.0 * open_margin_beats;
+    var px = default_px_per_beat;
+    if (grid_width > 0.0 and wanted_beats > 0.0) {
+        px = std.math.clamp(@as(f64, grid_width) / wanted_beats, min_open_px_per_beat, default_px_per_beat);
+    }
+    const low = clampPitch64(r.low);
+    const high = @max(clampPitch64(r.high), low);
+    var rows: i32 = 1;
+    if (height > 0.0 and row_height > 0.0) rows = @max(@as(i32, @intFromFloat(@min(@floor(height / row_height), 256.0))), 1);
+    const used = high - low + 1;
+    var top = high;
+    if (used < rows) top = high + @divTrunc(rows - used, 2);
+    // the bottom row must not fall below pitch 0 either
+    top = std.math.clamp(top, @min(rows - 1, pitch_max), pitch_max);
+    return .{ .start_beat = @max(first - open_margin_beats, 0.0), .px_per_beat = px, .top_pitch = top };
+}
+
+test "U24 notesView: opens on notes that start at bar 9, not on the empty first bars" {
+    // notes from beat 32 to 48, pitches 60..67; a 1000 px wide, 480 px high grid of 12 px rows (40 rows)
+    const v = notesView(.{ .first_beat = 32.0, .last_beat = 48.0, .low = 60, .high = 67 }, 1000.0, 480.0, 12.0);
+    try testing.expectApproxEqAbs(@as(f64, 31.0), v.start_beat, 1e-9);
+    try testing.expectApproxEqAbs(default_px_per_beat, v.px_per_beat, 1e-9);
+    // 8 pitches in 40 rows: 16 rows above them
+    try testing.expectEqual(@as(i32, 67 + 16), v.top_pitch);
+}
+
+test "U24 notesView: a long clip zooms out to fit, down to the minimum, then scrolls" {
+    const fit = notesView(.{ .first_beat = 0.0, .last_beat = 98.0, .low = 60, .high = 60 }, 1000.0, 480.0, 12.0);
+    try testing.expectApproxEqAbs(@as(f64, 10.0), fit.px_per_beat, 1e-9);
+    try testing.expectEqual(@as(f64, 0.0), fit.start_beat);
+    const huge = notesView(.{ .first_beat = 16.0, .last_beat = 4016.0, .low = 60, .high = 60 }, 1000.0, 480.0, 12.0);
+    try testing.expectApproxEqAbs(min_open_px_per_beat, huge.px_per_beat, 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 15.0), huge.start_beat, 1e-9);
+}
+
+test "U24 notesView: a tall pitch range starts at its highest pitch, the top row stays inside 0..127" {
+    const tall = notesView(.{ .first_beat = 0.0, .last_beat = 4.0, .low = 20, .high = 100 }, 1000.0, 480.0, 12.0);
+    try testing.expectEqual(@as(i32, 100), tall.top_pitch);
+    const high = notesView(.{ .first_beat = 0.0, .last_beat = 4.0, .low = 125, .high = 127 }, 1000.0, 480.0, 12.0);
+    try testing.expectEqual(@as(i32, 127), high.top_pitch);
+    const low = notesView(.{ .first_beat = 0.0, .last_beat = 4.0, .low = 0, .high = 2 }, 1000.0, 480.0, 12.0);
+    try testing.expect(low.top_pitch >= 39);
+}
+
+test "U24 notesView: no notes, or a bad size, gives the default view" {
+    const none = notesView(null, 1000.0, 480.0, 12.0);
+    try testing.expectEqual(@as(f64, 0.0), none.start_beat);
+    try testing.expectEqual(default_px_per_beat, none.px_per_beat);
+    try testing.expectEqual(default_top_pitch, none.top_pitch);
+    const bad = notesView(.{ .first_beat = 8.0, .last_beat = 9.0, .low = 60, .high = 60 }, 0.0, 0.0, 0.0);
+    try testing.expectEqual(@as(f64, 7.0), bad.start_beat);
+    try testing.expectEqual(default_px_per_beat, bad.px_per_beat);
+}

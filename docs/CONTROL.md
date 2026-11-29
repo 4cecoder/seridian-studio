@@ -273,6 +273,7 @@ a command shows that command's result.
 | `piano_roll.track` | int | Track shown in the piano roll (0-based). It follows the last `note` or `clear`. |
 | `piano_roll.note_count` | int | Real number of notes on that track. |
 | `piano_roll.notes` | array | At most the first 256 notes: `pitch`, `start_beat`, `length_beats`, `selected`. |
+| `piano_roll.view` | object | What the piano roll shows: `start_beat` (its first beat), `px_per_beat` (zoom) and `top_pitch` (the pitch of its top row). The roll opens on the notes of its track: when the track it shows changes (`note` on another track, the track menu, `open`) and when the Piano Roll tab is opened, the view starts a beat before the first note, zooms out (8 to 40 px per beat) until the notes fit the grid, and centres the pitches. A track with no notes shows beat 0 at 40 px per beat from pitch 84. |
 | `audio.output_device`, `sample_rate`, `buffer_size`, `backend` | | The audio output. `backend` is `none` when no audio server was found. |
 | `view.arrangement.empty_hint` | bool | The arrangement shows "No clips in this session yet". It is `false` as soon as there is an audio clip or a track with notes. |
 | `view.arrangement.midi_clips`, `preview_notes` | int | MIDI clips drawn on the timeline (one per track with notes) and the preview notes inside them (at most 512 per clip; more notes are thinned evenly). |

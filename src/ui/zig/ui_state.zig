@@ -123,6 +123,10 @@ pub const UiState = extern struct {
     piano_track: c_int,
     piano_note_count: c_int,
     piano_notes: [UI_STATE_MAX_NOTES]UiNoteState,
+    /// What the piano roll shows (U24): its first beat, zoom in pixels per beat and top pitch row.
+    piano_view_start_beat: f64,
+    piano_view_px_per_beat: f64,
+    piano_view_top_pitch: c_int,
     audio: UiAudioState,
     view: UiView,
     /// The master meter, as `meter_level` and `meter_peak` of a track.
@@ -239,7 +243,7 @@ pub export fn ui_state_format(state: ?*const UiState, buffer: [*c]u8, buffer_siz
             yes_no(note.selected),
         });
     }
-    cursor_put(&cursor, "]}");
+    cursor_printf(&cursor, "],\"view\":{\"start_beat\":%.3f,\"px_per_beat\":%.3f,\"top_pitch\":%d}}", .{ s.piano_view_start_beat, s.piano_view_px_per_beat, s.piano_view_top_pitch });
     cursor_put(&cursor, ",\"audio\":{\"output_device\":");
     cursor_put_json_string(&cursor, &s.audio.output_device);
     cursor_printf(&cursor, ",\"sample_rate\":%u,\"buffer_size\":%u", .{ s.audio.sample_rate, s.audio.buffer_size });

@@ -311,6 +311,11 @@ pub fn write_state_snapshot() void {
         note.selected = if (selected != 0) 1 else 0;
     }
     state.piano_note_count = piano_count;
+    if (app.piano_roll != raven.R_INVALID_ID) {
+        var view_top: c_int = 0;
+        _ = ext.piano_roll_get_view(app.piano_roll, &state.piano_view_start_beat, &state.piano_view_px_per_beat, &view_top);
+        state.piano_view_top_pitch = view_top;
+    }
 
     var track: c_int = 0;
     while (track < state.track_count) : (track += 1) {

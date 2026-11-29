@@ -8,6 +8,7 @@ const libc = @import("libc.zig");
 const fns = @import("fns.zig");
 const palette = @import("../palette.zig");
 const ui_math = @import("../ui_math.zig");
+const arrangement_math = @import("../arrangement_math.zig");
 const piano_math = @import("../piano_math.zig");
 const ui_state = @import("../ui_state.zig");
 const window_input = @import("../window_input.zig");
@@ -66,6 +67,37 @@ pub fn piano_roll_fill(widget: raven.Rid) void {
         if (ext.midi_clip_get_note(app.piano_track, index, &id, &start, &duration, &pitch, &velocity, &selected) != 1) continue;
         _ = ext.piano_roll_add_note(widget, @as(c_int, pitch), start, duration, selected);
     }
+}
+
+/// Opens the piano roll widgets (docked and popout) on the notes of the track they show: a beat before the first note,
+/// zoomed out to fit, the pitches centred; the default view when the track has no notes (U24).
+pub fn piano_focus_notes() void {
+    const count = ext.midi_clip_get_note_count(app.piano_track);
+    var extent = arrangement_math.Extent{};
+    var index: c_int = 0;
+    while (index < count) : (index += 1) {
+        var id: u32 = 0;
+        var start: f64 = 0.0;
+        var duration: f64 = 0.0;
+        var pitch: u8 = 0;
+        var velocity: u8 = 0;
+        var selected: c_int = 0;
+        if (ext.midi_clip_get_note(app.piano_track, index, &id, &start, &duration, &pitch, &velocity, &selected) != 1) continue;
+        extent.add(.{ .start = start, .length = duration, .pitch = pitch });
+    }
+    const has: c_int = @intFromBool(extent.count > 0);
+    if (app.piano_roll != raven.R_INVALID_ID) ext.piano_roll_focus_notes(app.piano_roll, has, extent.first, extent.last, extent.low, extent.high);
+    if (app.popout_roll != raven.R_INVALID_ID) ext.piano_roll_focus_notes(app.popout_roll, has, extent.first, extent.last, extent.low, extent.high);
+}
+
+var piano_tab_was_active: bool = false;
+
+/// Once a frame: when the Piano Roll tab has just been opened, it opens on the notes (U24).
+pub fn piano_focus_tick() void {
+    if (app.main_tab_view == raven.R_INVALID_ID) return;
+    const active = raven.Rtab_view_get_active(app.main_tab_view) == st.SERIDIAN_MAIN_TAB_PIANO_ROLL;
+    if (active and !piano_tab_was_active) piano_focus_notes();
+    piano_tab_was_active = active;
 }
 
 /// Title of the popout names the track it shows.
@@ -491,6 +523,7 @@ pub fn on_piano_track_changed(combo: raven.Rid, index: c_int, user_data: ?*anyop
     piano_release_all_held();
     app.piano_track = index;
     piano_roll_reload();
+    piano_focus_notes();
     fns.set_status("Piano roll switched track");
 }
 

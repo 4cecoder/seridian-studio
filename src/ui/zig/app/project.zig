@@ -556,6 +556,7 @@ pub fn refresh_after_load() void {
     ext.audio_engine_set_tempo(app.engine, bpm);
     fns.piano_undo_reset();
     fns.piano_roll_reload_all();
+    fns.piano_focus_notes();
     fns.mixer_restore_view(ext.project_get_view_mixer_shown() != 0, ext.project_get_view_mixer_compact() != 0);
     fns.populate_timeline();
     fns.fit_timeline_on_open();

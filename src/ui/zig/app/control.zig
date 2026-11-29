@@ -113,6 +113,9 @@ pub fn control_show_piano_track(track: c_int) void {
         fns.piano_release_all_held();
         app.piano_track = track;
         if (app.piano_track_combo != raven.R_INVALID_ID) raven.Rcombo_box_set_selected(app.piano_track_combo, track);
+        fns.piano_roll_reload();
+        fns.piano_focus_notes();
+        return;
     }
     fns.piano_roll_reload();
 }
@@ -696,6 +699,7 @@ pub export fn seridian_raven_run(engine: ?*anyopaque) callconv(.c) c_int {
             }
         }
         fns.update_piano_playhead();
+        fns.piano_focus_tick();
         fns.update_track_meters();
         fns.popout_poll_geometry();
         fns.mixer_popout_poll();

@@ -161,6 +161,8 @@ pub extern fn piano_roll_set_key_lit(widget: raven.Rid, pitch: c_int, lit: c_int
 pub extern fn piano_roll_add_note(widget: raven.Rid, pitch: c_int, start_beat: f64, length_beats: f64, selected: c_int) c_int;
 pub extern fn piano_roll_clear_notes(widget: raven.Rid) void;
 pub extern fn piano_roll_set_playhead(widget: raven.Rid, beat: f64, follow: c_int) void;
+pub extern fn piano_roll_focus_notes(widget: raven.Rid, has_notes: c_int, first_beat: f64, last_beat: f64, low: c_int, high: c_int) void;
+pub extern fn piano_roll_get_view(widget: raven.Rid, start_beat: *f64, px_per_beat: *f64, top_pitch: *c_int) c_int;
 
 pub extern fn project_set_bpm(bpm: f32) void;
 pub extern fn project_get_bpm() f32;

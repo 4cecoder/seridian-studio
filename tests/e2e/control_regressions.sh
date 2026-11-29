@@ -6,7 +6,7 @@
 # kills only the pid it started.
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
-#   tests: view_fits_content, chooser_defaults, cli_times_out, status_bar, dirty_marker, view_is_saved, export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, mixer_modes, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
+#   tests: piano_roll_opens_on_notes, view_fits_content, chooser_defaults, cli_times_out, status_bar, dirty_marker, view_is_saved, export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, mixer_modes, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
@@ -841,7 +841,26 @@ test_view_fits_content() {
     for t in 1 2 3 4 5 6 7 8; do "$CLI" clear "$t" >/dev/null 2>&1; done
 }
 
-ALL="meters_move_in_playback mixer_modes view_fits_content view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer status_bar dirty_marker cli_times_out chooser_defaults"
+test_piano_roll_opens_on_notes() {
+    echo "== the piano roll opens on the notes of its track, not on the empty first bars (U24)"
+    local t got
+    for t in 1 2 3 4 5 6 7 8; do "$CLI" clear "$t" >/dev/null 2>&1; done
+    "$CLI" note 7 60 0 1 >/dev/null 2>&1
+    # notes from beat 32 to beat 48 on track 5; the roll switches to track 5 and opens a beat before the first note
+    "$CLI" note 5 60 32 4 90 >/dev/null 2>&1; "$CLI" note 5 67 44 4 90 >/dev/null 2>&1
+    [ "$(wait_text '.piano_roll.track' 4)" = "4" ] && pass "the roll shows track 5" || fail "piano_roll.track $(state_field '.piano_roll.track')"
+    got="$(wait_field '.piano_roll.view.start_beat' 31)" && pass "it starts at beat $got, a beat before the first note" || fail "piano_roll.view.start_beat $got, wanted 31"
+    awk -v v="$(state_field '.piano_roll.view.px_per_beat')" 'BEGIN { exit !(v >= 8 && v <= 40) }' && pass "zoom $(state_field '.piano_roll.view.px_per_beat') px per beat, between 8 and 40" || fail "px_per_beat $(state_field '.piano_roll.view.px_per_beat')"
+    # the top row is above the highest note (67), so the notes are inside the grid
+    awk -v v="$(state_field '.piano_roll.view.top_pitch')" 'BEGIN { exit !(v >= 67 && v <= 127) }' && pass "top pitch $(state_field '.piano_roll.view.top_pitch') is above the highest note" || fail "top_pitch $(state_field '.piano_roll.view.top_pitch')"
+    "$CLI" note 7 61 0 1 >/dev/null 2>&1
+    [ "$(wait_text '.piano_roll.track' 6)" = "6" ] && wait_field '.piano_roll.view.start_beat' 0 >/dev/null && pass "a track with notes from beat 0 starts at beat 0" || fail "track 7 view $(state_field '.piano_roll.view.start_beat')"
+    "$CLI" note 5 72 40 1 >/dev/null 2>&1
+    [ "$(wait_text '.piano_roll.track' 4)" = "4" ] && wait_field '.piano_roll.view.start_beat' 31 >/dev/null && pass "back on track 5 the roll returns to its notes" || fail "back on track 5 view $(state_field '.piano_roll.view.start_beat')"
+    for t in 1 2 3 4 5 6 7 8; do "$CLI" clear "$t" >/dev/null 2>&1; done
+}
+
+ALL="meters_move_in_playback mixer_modes view_fits_content piano_roll_opens_on_notes view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer status_bar dirty_marker cli_times_out chooser_defaults"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"

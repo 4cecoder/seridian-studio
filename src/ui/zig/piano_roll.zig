@@ -229,6 +229,10 @@ const State = struct {
     playhead_beat: f64 = -1,
     /// Widget width at the last paint, used to find the right edge when following.
     last_width: f32 = 640,
+    /// Widget height at the last paint (U24: the pitch rows the view centres the notes in).
+    last_height: f32 = 480,
+    /// The notes the view was asked to open on, kept until the next paint so the real size decides (U24).
+    focus: ?pm.NoteRange = null,
 };
 
 /// Pointer gesture between press and release. Coordinates are widget-local pixels.
@@ -687,6 +691,11 @@ fn paintCallback(widget: Rid, painter: *RPainter, width: f32, height: f32, user_
     _ = widget;
     const state = stateOf(user_data) orelse return;
     state.last_width = width;
+    state.last_height = height;
+    if (state.focus != null) {
+        applyFocus(state);
+        state.focus = null;
+    }
     // Grid geometry is in grid space; `ox` moves it right of the keyboard column.
     const ox = key_column_px;
     const grid_width = @max(width - ox, 0);
@@ -868,6 +877,41 @@ pub export fn piano_roll_set_view(widget: Rid, view_start_beat: f64, px_per_beat
     state.top_pitch = top_pitch;
     state.row_height = row_height;
     Rwidget_invalidate(widget);
+}
+
+/// Moves the view to the notes of `state.focus` for the size the widget has (piano_math.notesView).
+fn applyFocus(state: *State) void {
+    const view = pm.notesView(state.focus, @max(state.last_width - key_column_px, 0), state.last_height, state.row_height);
+    state.view_start_beat = view.start_beat;
+    state.px_per_beat = view.px_per_beat;
+    state.top_pitch = view.top_pitch;
+}
+
+/// Opens the view on a range of notes (`has_notes` 0: on the default view): a beat before the first note, zoomed out
+/// to fit, the pitches centred. Applied at once for the size the widget last had, and again at the next paint for
+/// its real size (a tab that was hidden has not been laid out yet). U24.
+pub export fn piano_roll_focus_notes(widget: Rid, has_notes: c_int, first_beat: f64, last_beat: f64, low: c_int, high: c_int) callconv(.c) void {
+    const state = stateOfWidget(widget) orelse return;
+    state.focus = if (has_notes != 0) .{ .first_beat = first_beat, .last_beat = last_beat, .low = low, .high = high } else null;
+    if (has_notes == 0) {
+        state.focus = null;
+        const view = pm.notesView(null, 0, 0, state.row_height);
+        state.view_start_beat = view.start_beat;
+        state.px_per_beat = view.px_per_beat;
+        state.top_pitch = view.top_pitch;
+    } else {
+        applyFocus(state);
+    }
+    Rwidget_invalidate(widget);
+}
+
+/// Reads the visible window: first beat, zoom and top pitch row. Returns 0 for an invalid widget.
+pub export fn piano_roll_get_view(widget: Rid, start_beat: *f64, px_per_beat: *f64, top_pitch: *c_int) callconv(.c) c_int {
+    const state = stateOfWidget(widget) orelse return 0;
+    start_beat.* = state.view_start_beat;
+    px_per_beat.* = state.px_per_beat;
+    top_pitch.* = state.top_pitch;
+    return 1;
 }
 
 /// Sets the playhead (beats; negative hides it). With `follow` set the view scrolls so a playhead
