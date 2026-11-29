@@ -22,15 +22,28 @@ filling the bottom third. The status bar is at the very bottom.
 | L5 | The Session panel is clipped at the bottom with no scrollbar (U11, in progress) | Content unreachable at normal size |
 | L6 | Eight fixed tracks; five or more sit empty as "No instrument" strips and cost screen space | Competitors start with what is used and add tracks on demand |
 
+### Status after the layout round
+
+| id | status |
+|----|--------|
+| L1 | done: Ctrl+M and `seridian view mixer\|arrange\|toggle` (per session); headed check open |
+| L2 | done: MIDI clips with a mini piano roll; the cause was a track-id bug, now fixed; headed check open |
+| L3 | done: ruler in bars and beats, follows the tempo, agrees with the transport readout; grid snap while dragging is by the ruler's small marks, headed check open |
+| L4 | done: header and window title name the session's folder |
+| L5 | open (U11) |
+| L6 | done as an opt-in: `seridian view compact` or the mixer's Compact button hides empty trailing tracks; the default is still all 8 |
+
+Details and what could not be checked without a window: `docs/QA.md`, "Layout findings".
+
 ## Gap matrix (what a working producer expects)
 
 `have` = present, `part` = partly, `no` = absent. Priority: P1 ship-blocking for credibility, P2 expected, P3 differentiator.
 
 | area | Ableton | Logic | Pro Tools | Seridian | priority |
 |------|---------|-------|-----------|----------|----------|
-| MIDI clips visible in the arrangement | yes | yes | yes | no | P1 |
-| Collapsible mixer / view toggle | Tab | X | Cmd+= | no | P1 |
-| Bars and beats ruler, grid snap | yes | yes | yes | no (seconds) | P1 |
+| MIDI clips visible in the arrangement | yes | yes | yes | have (with note preview) | done |
+| Collapsible mixer / view toggle | Tab | X | Cmd+= | have (Ctrl+M, `view`) | done |
+| Bars and beats ruler, grid snap | yes | yes | yes | part (ruler and snap to its marks; no grid-size choice) | P1 |
 | Loop region, loop playback | yes | yes | yes | no | P1 |
 | Metronome and count-in | yes | yes | yes | no | P1 |
 | Add, delete, rename, recolour tracks | yes | yes | yes | no (fixed 8) | P1 |

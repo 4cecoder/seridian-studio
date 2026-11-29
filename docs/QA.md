@@ -80,3 +80,19 @@ QA reopens an item when the fix does not hold. Developers fix test-first.
 | F3 | open | MIDI file import and export from the CLI |
 | F4 | open | Quantize and humanize commands |
 | F5 | open | In-app update check (`seridian update`), with a real build id in `version` |
+
+## Layout findings (docs/COMPETITIVE.md L1 to L6)
+
+Round 4, arrangement-first layout. Nothing here was looked at in a real window (the work ran headless, on a machine
+whose display belongs to someone else), so each row says what is guarded by tests and what still needs a headed run.
+Tests marked "with the code" were written in the same step as the code they guard; the others were seen failing first.
+
+| id | status | finding | guard | not verified without a window |
+|----|--------|---------|-------|-------------------------------|
+| L1 | fixed, headed check open | The mixer could not be hidden. Ctrl+M (one keymap row, in the help under View) and `view mixer\|arrange\|toggle` hide the docked mixer; the arrangement takes the room. Per session, not saved (no existing UI-state file to put it in) | red first: `layout_math` (3), keymap `L1: Ctrl+M ...`, ui_state `view.mixer`, CLI `view` words, e2e `view_commands` (10 checks, 10 failed on the old binary) | that the freed height really goes to the arrangement |
+| L2 | fixed, headed check open | MIDI notes never appeared in the arrangement. Root cause: the MIDI blocks were added with the engine track number but the timeline's track ids start at 1 and keep growing after a clear, so every `add_clip` failed with "no such track". Blocks now take the lane by position; each draws a mini piano roll (Raven `Rtimeline_set_item_notes`); the "No clips" hint counts MIDI clips | `arrangement_math` (7; the `Extent` refactor was written with its test), ui_state `view.arrangement`, Raven `timeline_notes_test` (2, red against the old lib), e2e `arrangement_shows_midi` (red before the id fix: 6 of 10 failed) | what the preview looks like |
+| L3 | fixed, headed check open | The ruler counted seconds. It now counts bars and beats at the session tempo (bar numbers, beat and sixteenth marks, `3.2` labels when zoomed in), through Raven `Rtimeline_set_ruler`. `ruler_math` is tested to agree with the transport's Bar/Beat readout over 7 tempos x 8 time signatures. A tempo change now also moves the MIDI clips and repaints; `open` sets the tempo before building the arrangement | `ruler_math` (9), Raven `timeline_ruler_test` (2, paints on the null backend), ui_state `view.ruler`, e2e `ruler_follows_tempo` (written after the state field) | how it looks; dragging snaps to the beat marks; the time signature cannot be changed from the UI or the socket yet, so only 4/4 is exercised end to end |
+| L4 | fixed, headed check open | The title showed the stored project name, which a Save As to a new folder or a copied folder keeps from the old session. The header and (new) the window title name the folder: `<folder> — Seridian Studio`, else the project name, else `Untitled Session`. There is no socket `new`; Ctrl+N goes through the same function | `title_math` (5), ui_state `view.title` (red first), e2e `title_follows_session` (3 of 5 failed with the folder ignored, 5 of 5 with the fix) | the real window title in a window manager; the New path (only the `Untitled Session` rule is unit-tested) |
+| L5 | open | Session panel clipped (U11) | see U11 | |
+| L6 | fixed, headed check open | Empty trailing tracks cost room. `view compact` / `view full` and a Compact / Full button in the mixer header hide the strips and lanes of the empty tracks at the end; the track count, `state` and `save` are unchanged (still 8). Default is full, per session | `layout_math` (4 new, red first), CLI words, ui_state `view.compact`, e2e `compact_mixer` (12 checks, includes 8 `[Track]` sections after saving while compact) | that collapsed strips free the room; the button |
+
