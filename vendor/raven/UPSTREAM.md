@@ -10,7 +10,7 @@ This directory vendors [Raven](https://github.com/oscar-soirey/Raven), an Apache
 
 - `zig/` is a strangler-style translation of Raven's C sources to Zig (see `zig/PORTING.md`). `zig/ported.txt`
   lists the C sources that are replaced by their Zig translation; `cmake/RavenZig.cmake` (included from
-  `CMakeLists.txt`) builds them into `libraven.a`. With an empty `zig/ported.txt` (or `-DRAVEN_ZIG=OFF`) the
+  `CMakeLists.txt`) builds them into `libraven.a`. Seridian's own `build.zig` does not use CMake: it builds `libraven.a` from `zig/src/lib_root.zig` (see `docs/RAVEN_ZIG.md`). With an empty `zig/ported.txt` (or `-DRAVEN_ZIG=OFF`) the
   library is the unmodified C build. Translated files carry the header
   "Translated to Zig from vendor/raven/src/<path> (Raven, Apache-2.0). Modified by Seridian: C11 → Zig translation."
 - API addition (not upstream): `Rset_window_class` / `Rget_window_class` (`include/raven/raven_window.h`,
