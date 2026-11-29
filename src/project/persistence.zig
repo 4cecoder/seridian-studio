@@ -35,6 +35,10 @@ extern fn midi_clip_get_note_count(track: c_int) callconv(.c) c_int;
 /// Project file name
 const PROJECT_FILE = "project.daw";
 const TEMP_FILE = "project.daw.tmp";
+/// `format = 2` is the first key of [Project] in files whose last line is `# end`; a file that says so and lacks the
+/// marker was cut. Files from before the key (no `format`) are not checked.
+const PROJECT_FORMAT = 2;
+const END_MARKER = "# end";
 const MIDI_FILE_PREFIX = "midi_track";
 const MIDI_FILE_EXT = ".bin";
 /// Attempts to serialize a clip that is being edited while it is saved.
@@ -216,6 +220,7 @@ fn writeProjectIni(writer: *FixedBufferWriter, project: *const Project) !void {
 
     // Project header
     try writer.writeAll("[Project]\n");
+    try writer.print("format = {d}\n", .{PROJECT_FORMAT});
     try writer.print("name = {s}\n", .{project.header.getName()});
     try writer.print("bpm = {d:.2}\n", .{project.header.bpm});
     try writer.print("time_sig_num = {d}\n", .{project.header.time_sig_num});
@@ -237,6 +242,7 @@ fn writeProjectIni(writer: *FixedBufferWriter, project: *const Project) !void {
     }
 
     try writeAutomation(writer, &project.automation);
+    try writer.writeAll(END_MARKER ++ "\n");
 }
 
 fn writeLane(writer: *FixedBufferWriter, key: []const u8, lane: *const project_mod.AutomationLaneState) !void {
@@ -429,6 +435,16 @@ pub fn loadProjectReport(allocator: std.mem.Allocator, folder_path: []const u8, 
     const file_path = try std.fs.path.join(allocator, &[_][]const u8{ folder_path, PROJECT_FILE });
     defer allocator.free(file_path);
 
+    // A FIFO or device would block open(2) for good: look at the kind first, without opening.
+    const kind = std.Io.Dir.cwd().statFile(sys.io(), file_path, .{}) catch |err| {
+        if (err == error.FileNotFound) {
+            log.warn("Project file not found: {s}", .{file_path});
+            return error.ProjectNotFound;
+        }
+        return err;
+    };
+    if (kind.kind != .file) return error.ProjectNotRegular;
+
     const file = std.Io.Dir.cwd().openFile(sys.io(), file_path, .{}) catch |err| {
         if (err == error.FileNotFound) {
             log.warn("Project file not found: {s}", .{file_path});
@@ -494,6 +510,14 @@ fn loadMidiData(allocator: std.mem.Allocator, folder_path: []const u8, problems:
 /// The bytes of one track file when they pass `validateMidi`, else null (and a line in `problems`).
 /// A file that does not exist is not a problem: the track has no notes.
 fn readMidiFile(allocator: std.mem.Allocator, path: []const u8, filename: []const u8, problems: *Problems) ?[]u8 {
+    const kind = std.Io.Dir.cwd().statFile(sys.io(), path, .{}) catch |err| {
+        if (err != error.FileNotFound) addFileProblem(problems, filename, err);
+        return null;
+    };
+    if (kind.kind != .file) {
+        addFileProblem(problems, filename, error.NotRegularFile);
+        return null;
+    }
     const file = std.Io.Dir.cwd().openFile(sys.io(), path, .{}) catch |err| {
         if (err != error.FileNotFound) addFileProblem(problems, filename, err);
         return null;
@@ -541,6 +565,10 @@ const Seen = struct {
     bpm: bool = false,
     master_volume: bool = false,
     tracks: u8 = 0,
+    /// The `format` key of a file written with the end marker.
+    marked: bool = false,
+    /// The last non-blank line is the end marker.
+    ended: bool = false,
 };
 
 /// Parses `content` into `project`; every line or value that is not usable is named in `problems` and leaves the default.
@@ -555,7 +583,9 @@ fn parseProjectIniReport(project: *Project, content: []const u8, problems: *Prob
         const trimmed = std.mem.trim(u8, line, " \t\r");
 
         // Skip empty lines and comments
-        if (trimmed.len == 0 or trimmed[0] == '#') continue;
+        if (trimmed.len == 0) continue;
+        seen.ended = std.mem.eql(u8, trimmed, END_MARKER);
+        if (trimmed[0] == '#') continue;
 
         // Section header
         if (trimmed[0] == '[' and trimmed[trimmed.len - 1] == ']') {
@@ -581,6 +611,7 @@ fn parseProjectIniReport(project: *Project, content: []const u8, problems: *Prob
             continue;
         };
         if (std.mem.eql(u8, section, "Project")) {
+            if (std.mem.eql(u8, key, "format") and (std.fmt.parseInt(u8, value, 10) catch 0) >= PROJECT_FORMAT) seen.marked = true;
             if (std.mem.eql(u8, key, "bpm")) seen.bpm = true;
             if (std.mem.eql(u8, key, "master_volume")) seen.master_volume = true;
         }
@@ -605,6 +636,7 @@ fn trackSectionIndex(section: []const u8) ?usize {
 fn reportMissing(seen: Seen, problems: *Problems) void {
     if (!seen.bpm) problems.add("bpm is missing", .{});
     if (!seen.master_volume) problems.add("master_volume is missing", .{});
+    if (seen.marked and !seen.ended) problems.add("file looks cut off", .{});
     var list: [48]u8 = undefined;
     var used: usize = 0;
     var missing: usize = 0;
@@ -1289,4 +1321,78 @@ test "the mixer view (shown, compact) round-trips through project.daw and old fi
     try parseProjectIni(&odd, "[Project]\nmixer_shown = maybe\nmixer_compact = 1\n");
     try testing.expect(odd.header.mixer_shown);
     try testing.expect(!odd.header.mixer_compact);
+}
+
+test "project.daw and midi_trackN.bin that are not regular files are refused without reading (B47)" {
+    const testing = std.testing;
+    const allocator = testing.allocator;
+    const dir = "persistence_b47_tmp";
+    try sys.makePath(dir);
+    defer std.Io.Dir.cwd().deleteTree(sys.io(), dir) catch {};
+
+    const project = Project.init();
+    try saveProject(allocator, &project, dir);
+
+    // project.daw is a folder: refused with its own cause
+    try std.Io.Dir.cwd().deleteFile(sys.io(), dir ++ "/project.daw");
+    try sys.makePath(dir ++ "/project.daw");
+    var problems = Problems{};
+    try testing.expectError(error.ProjectNotRegular, loadProjectReport(allocator, dir, &problems));
+    var buf: [file_error.capacity]u8 = undefined;
+    try testing.expectEqualStrings("project.daw is not a regular file", file_error.describe(&buf, error.ProjectNotRegular));
+
+    // a track file that is a folder is named and left out; the session still opens
+    try std.Io.Dir.cwd().deleteTree(sys.io(), dir ++ "/project.daw");
+    try saveProject(allocator, &project, dir);
+    try sys.makePath(dir ++ "/midi_track2.bin");
+    var named = Problems{};
+    _ = try loadProjectReport(allocator, dir, &named);
+    try testing.expect(std.mem.indexOf(u8, named.text(), "midi_track2.bin: is not a regular file") != null);
+}
+
+test "every cut of a saved project.daw is reported, never a plain ok, when data after the cut was lost (B48)" {
+    const testing = std.testing;
+    const allocator = testing.allocator;
+    const dir = "persistence_b48_tmp";
+    try sys.makePath(dir);
+    defer std.Io.Dir.cwd().deleteTree(sys.io(), dir) catch {};
+
+    var project = Project.init();
+    project.header.bpm = 99.0;
+    project.tracks[7].volume = 0.7;
+    project.tracks[7].setName("Last");
+    var buffer: [MAX_PROJECT_FILE_BYTES]u8 = undefined;
+    var writer = FixedBufferWriter{ .buf = &buffer };
+    try writeProjectIni(&writer, &project);
+    const whole = writer.getWritten();
+
+    // the whole file is clean
+    try writeTestFile(dir, "project.daw", whole);
+    var clean = Problems{};
+    _ = try loadProjectReport(allocator, dir, &clean);
+    try testing.expectEqual(@as(usize, 0), clean.count);
+
+    // the marker is the last line; only the newline after it may be cut without losing anything
+    const marker = std.mem.lastIndexOf(u8, whole, "# end") orelse return error.TestUnexpectedResult;
+    try testing.expect(marker + "# end".len >= whole.len - 1);
+    var cut: usize = 0;
+    while (cut < whole.len - 1) : (cut += 1) {
+        try writeTestFile(dir, "project.daw", whole[0..cut]);
+        var problems = Problems{};
+        if (loadProjectReport(allocator, dir, &problems)) |_| {
+            if (problems.count == 0) {
+                std.debug.print("a cut at byte {d} of {d} opened with no problem\n", .{ cut, whole.len });
+                return error.TestUnexpectedResult;
+            }
+        } else |_| {}
+    }
+
+    // a file from an older version has no format key and no marker: still no false alarm
+    const old = try std.mem.replaceOwned(u8, allocator, whole, "format = 2\n", "");
+    defer allocator.free(old);
+    const old_end = std.mem.lastIndexOf(u8, old, "# end") orelse return error.TestUnexpectedResult;
+    try writeTestFile(dir, "project.daw", old[0..old_end]);
+    var old_problems = Problems{};
+    _ = try loadProjectReport(allocator, dir, &old_problems);
+    try testing.expectEqual(@as(usize, 0), old_problems.count);
 }

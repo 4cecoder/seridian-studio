@@ -23,6 +23,8 @@ pub fn describe(buf: []u8, err: anyerror) []const u8 {
         error.ProjectNotFound => "no project.daw in that folder",
         error.ProjectEmpty => "project.daw is empty",
         error.ProjectNotText => "project.daw is not a text file",
+        error.ProjectNotRegular => "project.daw is not a regular file",
+        error.NotRegularFile => "is not a regular file",
         error.ProjectNoHeader => "project.daw has no [Project] section",
         error.ProjectTooLarge => "project.daw is larger than 256 KB",
         error.DiskQuota => "disk quota exceeded",
