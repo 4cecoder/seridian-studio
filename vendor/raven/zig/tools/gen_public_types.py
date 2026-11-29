@@ -11,7 +11,7 @@ writes src/raven/raven.zig    the public API as Zig: extern structs / enums / co
 
 Method: `zig translate-c` (exact layout, written by the compiler) filtered down to the declarations
 of the public headers (found with clang's JSON AST), cleaned, plus the macros, which translate-c
-cannot express, from MACROS below. Needs: zig, and a C compiler (cc / clang) for the AST.
+cannot express, from MACROS below. Needs only zig (the AST comes from `zig cc`, the clang bundled with Zig) and python3.
 Run it again when include/raven/*.h change, then run check.sh (it runs the layout test).
 """
 import json
@@ -57,20 +57,23 @@ def run(cmd, **kw):
     return subprocess.run(cmd, check=True, capture_output=True, text=True, **kw).stdout
 
 
-def find_cc():
-    for cc in ("cc", "clang", "gcc"):
-        try:
-            subprocess.run([cc, "--version"], check=True, capture_output=True)
-            return [cc]
-        except (OSError, subprocess.CalledProcessError):
-            pass
-    return ["zig", "cc"]
+def clang_ast_json(header):
+    """clang's JSON AST of a header, from the clang that Zig bundles (`zig cc`): no host C compiler is needed.
+
+    `-ast-dump` replaces code generation, so `zig cc` cannot move the (never written) object file into its
+    cache and exits with status 1 after it has printed the whole AST: the AST is what counts, and it must parse.
+    """
+    proc = subprocess.run(["zig", "cc", "-c", "-Xclang", "-ast-dump=json", "-I", INCLUDE, "-x", "c", header,
+                           "-o", os.devnull], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    try:
+        return json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        sys.exit("gen_public_types.py: zig cc did not print an AST:\n" + proc.stderr)
 
 
 def public_names():
     """Names declared by the public headers, from clang's JSON AST."""
-    ast = json.loads(run(find_cc() + ["-fsyntax-only", "-Xclang", "-ast-dump=json", "-I", INCLUDE, "-x", "c",
-                                       os.path.join(INCLUDE, "Raven.h")]))
+    ast = clang_ast_json(os.path.join(INCLUDE, "Raven.h"))
     current = None
     funcs, types, consts, records, enums, vars_ = [], [], [], [], [], []
     inc = os.path.realpath(INCLUDE)
