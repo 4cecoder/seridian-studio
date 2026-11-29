@@ -4,6 +4,80 @@
 const std = @import("std");
 const testing = std.testing;
 
+/// How the mixer is shown: not at all, as one slim strip (the compact dock) or as the full channel strips.
+pub const MixerMode = enum { hidden, compact, full };
+
+/// Ctrl+M: hidden, then compact, then full, then hidden again.
+pub fn nextMixerMode(mode: MixerMode) MixerMode {
+    return switch (mode) {
+        .hidden => .compact,
+        .compact => .full,
+        .full => .hidden,
+    };
+}
+
+/// The tallest window that starts with the compact dock; a taller one has room for the full mixer.
+pub const compact_default_max_height: u32 = 1100;
+
+/// The mode at startup: compact when the window is `compact_default_max_height` high or less, else full.
+pub fn defaultMixerMode(window_height: u32) MixerMode {
+    return if (window_height <= compact_default_max_height) .compact else .full;
+}
+
+/// The mode of a mixer that is `shown` or not and slim (one strip) or not.
+pub fn modeOf(shown: bool, slim: bool) MixerMode {
+    if (!shown) return .hidden;
+    return if (slim) .compact else .full;
+}
+
+/// Height of one arrangement track lane.
+pub const lane_height: f32 = 96.0;
+/// What the arrangement panel takes above and below its lanes: tabs, header row, ruler, padding.
+pub const arrangement_chrome: f32 = 112.0;
+/// Tracks the arrangement is guaranteed room for.
+pub const min_arrangement_lanes: usize = 5;
+/// The share of the body the arrangement is guaranteed, when that is more than the lanes need.
+pub const min_arrangement_share: f32 = 0.55;
+/// Natural height of the full mixer panel.
+pub const full_mixer_height: f32 = 360.0;
+/// Height of the compact dock: one 28 px row and the panel padding.
+pub const compact_dock_height: f32 = 44.0;
+/// Gap between the arrangement and the mixer.
+pub const body_gap: f32 = 10.0;
+/// What the window keeps above the arrangement (header, transport, tabs) and below the mixer (status row, padding).
+pub const body_reserved: f32 = 233.0;
+
+/// The room the arrangement and the mixer share in a window `window_height` high.
+pub fn bodyHeight(window_height: f32) f32 {
+    return @max(0.0, window_height - body_reserved);
+}
+
+/// The least the arrangement is given: `min_arrangement_lanes` lanes (fewer when the session has fewer tracks) or
+/// `min_arrangement_share` of the body, whichever is larger.
+pub fn arrangementMin(body: f32, track_count: usize) f32 {
+    const lanes = @min(min_arrangement_lanes, @max(track_count, 1));
+    return @max(@as(f32, @floatFromInt(lanes)) * lane_height + arrangement_chrome, min_arrangement_share * body);
+}
+
+/// How the body is split.
+pub const BodyPlan = struct {
+    /// What is shown: `full` falls back to `compact` when the full mixer would take the arrangement's minimum.
+    mode: MixerMode,
+    mixer_height: f32,
+    arrangement_height: f32,
+};
+
+/// Splits `body` between the arrangement and the mixer. The arrangement is guaranteed `arrangementMin`; the mixer
+/// gives way first: a full mixer that does not fit becomes the compact dock, and a compact dock is one slim strip.
+pub fn planBody(body: f32, wanted: MixerMode, track_count: usize) BodyPlan {
+    if (wanted == .hidden) return .{ .mode = .hidden, .mixer_height = 0.0, .arrangement_height = body };
+    if (wanted == .full) {
+        const left = body - body_gap - full_mixer_height;
+        if (left >= arrangementMin(body, track_count)) return .{ .mode = .full, .mixer_height = full_mixer_height, .arrangement_height = left };
+    }
+    return .{ .mode = .compact, .mixer_height = compact_dock_height, .arrangement_height = @max(0.0, body - body_gap - compact_dock_height) };
+}
+
 /// What the `view` socket command asks for.
 pub const ViewCommand = enum { mixer, arrange, toggle, compact, full };
 
@@ -219,4 +293,83 @@ test "U14: the text always fits inside the button, over a sweep of widths" {
             try testing.expect(fit.padding_x <= 12.0 and fit.padding_x >= 3.0);
         }
     }
+}
+
+test "MixerMode: Ctrl+M cycles hidden, compact, full, hidden" {
+    try testing.expectEqual(MixerMode.compact, nextMixerMode(.hidden));
+    try testing.expectEqual(MixerMode.full, nextMixerMode(.compact));
+    try testing.expectEqual(MixerMode.hidden, nextMixerMode(.full));
+}
+
+test "MixerMode: the default is compact up to 1100 px of window height, full above" {
+    try testing.expectEqual(MixerMode.compact, defaultMixerMode(600));
+    try testing.expectEqual(MixerMode.compact, defaultMixerMode(920));
+    try testing.expectEqual(MixerMode.compact, defaultMixerMode(1040));
+    try testing.expectEqual(MixerMode.compact, defaultMixerMode(1100));
+    try testing.expectEqual(MixerMode.full, defaultMixerMode(1101));
+    try testing.expectEqual(MixerMode.full, defaultMixerMode(1440));
+}
+
+test "MixerMode: hidden or shown, slim or not, name the mode" {
+    try testing.expectEqual(MixerMode.hidden, modeOf(false, true));
+    try testing.expectEqual(MixerMode.hidden, modeOf(false, false));
+    try testing.expectEqual(MixerMode.compact, modeOf(true, true));
+    try testing.expectEqual(MixerMode.full, modeOf(true, false));
+}
+
+test "planBody: hidden gives the whole body to the arrangement" {
+    const plan = planBody(800.0, .hidden, 8);
+    try testing.expectEqual(MixerMode.hidden, plan.mode);
+    try testing.expectEqual(@as(f32, 0.0), plan.mixer_height);
+    try testing.expectEqual(@as(f32, 800.0), plan.arrangement_height);
+}
+
+test "planBody: a tall window keeps the full mixer, a short one falls back to the compact dock" {
+    const tall = planBody(1208.0, .full, 8);
+    try testing.expectEqual(MixerMode.full, tall.mode);
+    try testing.expectEqual(full_mixer_height, tall.mixer_height);
+    const short = planBody(468.0, .full, 8);
+    try testing.expectEqual(MixerMode.compact, short.mode);
+    try testing.expectEqual(compact_dock_height, short.mixer_height);
+    const at_1040 = planBody(808.0, .full, 8);
+    try testing.expectEqual(MixerMode.compact, at_1040.mode);
+}
+
+test "planBody: the arrangement minimum is five lanes or 55 percent of the body, whichever is larger" {
+    try testing.expectEqual(@as(f32, 5.0 * lane_height + arrangement_chrome), arrangementMin(1000.0, 8));
+    try testing.expectEqual(@as(f32, 0.55 * 2000.0), arrangementMin(2000.0, 8));
+    // fewer than five tracks need fewer lanes
+    try testing.expectEqual(@as(f32, 2.0 * lane_height + arrangement_chrome), arrangementMin(400.0, 2));
+}
+
+test "planBody: sweeping window sizes 760..2560 x 600..1440, the arrangement minimum is always respected" {
+    var height: f32 = 600.0;
+    while (height <= 1440.0) : (height += 20.0) {
+        const body = bodyHeight(height);
+        var tracks: usize = 1;
+        while (tracks <= 8) : (tracks += 1) {
+            for ([_]MixerMode{ .hidden, .compact, .full }) |wanted| {
+                const plan = planBody(body, wanted, tracks);
+                const want_min = arrangementMin(body, tracks);
+                try testing.expect(plan.mixer_height >= 0.0);
+                try testing.expect(plan.arrangement_height >= 0.0);
+                try testing.expect(plan.arrangement_height + plan.mixer_height <= body + 0.001);
+                switch (plan.mode) {
+                    // the full mixer is only kept while the arrangement still has its minimum
+                    .full => try testing.expect(plan.arrangement_height >= want_min),
+                    // the compact dock is one slim strip: the arrangement has everything else, or its minimum
+                    .compact => try testing.expect(plan.arrangement_height >= @min(want_min, body - body_gap - compact_dock_height) - 0.001),
+                    .hidden => try testing.expectEqual(body, plan.arrangement_height),
+                }
+                // a wanted hidden mixer stays hidden, a wanted compact one never becomes full
+                if (wanted == .hidden) try testing.expectEqual(MixerMode.hidden, plan.mode);
+                if (wanted == .compact) try testing.expectEqual(MixerMode.compact, plan.mode);
+            }
+        }
+    }
+}
+
+test "bodyHeight: the window less the header, transport and status rows" {
+    try testing.expectEqual(@as(f32, 700.0 - body_reserved), bodyHeight(700.0));
+    try testing.expectEqual(@as(f32, 0.0), bodyHeight(100.0));
 }
