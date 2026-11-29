@@ -412,7 +412,7 @@ pub fn populate_midi_blocks() void {
         if (item == 0) continue;
         const color = track_color(track);
         if (color != null) raven.Rtimeline_set_item_color(app.timeline, item, color.*.color.r, color.*.color.g, color.*.color.b);
-        st.midi_blocks[@intCast(st.midi_block_count)] = .{ .track = track, .item = item, .timeline_track = timeline_track, .end_seconds = span.start + span.length };
+        st.midi_blocks[@intCast(st.midi_block_count)] = .{ .track = track, .item = item, .timeline_track = timeline_track, .end_seconds = span.start + span.length, .start_seconds = span.start };
         st.midi_block_count += 1;
         set_block_preview_from(track, item, extent);
     }
@@ -448,6 +448,7 @@ pub fn refresh_midi_blocks(dirty_track: ?c_int) void {
         if (track_span(extent)) |span| {
             raven.Rtimeline_set_item(app.timeline, block.item, block.timeline_track, span.start, span.length);
             block.end_seconds = span.start + span.length;
+            block.start_seconds = span.start;
             set_block_preview_from(block.track, block.item, extent);
         }
     }

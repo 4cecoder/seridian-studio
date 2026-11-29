@@ -78,6 +78,9 @@ pub const UiView = extern struct {
     /// were rebuilt since the app started (an edit rebuilds the preview of the clip it touched only, B38).
     arrangement_seconds: f64,
     preview_rebuilds: c_int,
+    /// The part of the timeline on screen, in seconds (docs/QA.md U16).
+    visible_start: f64,
+    visible_end: f64,
     /// The ruler counts in bars: how long one bar is at this tempo, and how many beats it holds.
     ruler_bar_seconds: f64,
     beats_per_bar: c_int,
@@ -254,13 +257,15 @@ pub export fn ui_state_format(state: ?*const UiState, buffer: [*c]u8, buffer_siz
     cursor_put_json_string(&cursor, &s.view.export_folder);
     cursor_put(&cursor, ",\"export_name\":");
     cursor_put_json_string(&cursor, &s.view.export_name);
-    cursor_printf(&cursor, ",\"mixer\":%s,\"arrangement\":{\"empty_hint\":%s,\"midi_clips\":%d,\"preview_notes\":%d,\"seconds\":%.3f,\"preview_rebuilds\":%d},\"ruler\":{\"bar_seconds\":%.3f,\"beats_per_bar\":%d,\"beat_unit\":%d}", .{
+    cursor_printf(&cursor, ",\"mixer\":%s,\"arrangement\":{\"empty_hint\":%s,\"midi_clips\":%d,\"preview_notes\":%d,\"seconds\":%.3f,\"preview_rebuilds\":%d,\"visible_start\":%.3f,\"visible_end\":%.3f},\"ruler\":{\"bar_seconds\":%.3f,\"beats_per_bar\":%d,\"beat_unit\":%d}", .{
         yes_no(s.view.mixer_shown),
         yes_no(s.view.empty_hint),
         s.view.midi_clips,
         s.view.preview_notes,
         s.view.arrangement_seconds,
         s.view.preview_rebuilds,
+        s.view.visible_start,
+        s.view.visible_end,
         s.view.ruler_bar_seconds,
         s.view.beats_per_bar,
         s.view.beat_unit,

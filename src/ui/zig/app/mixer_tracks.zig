@@ -8,6 +8,7 @@ const libc = @import("libc.zig");
 const fns = @import("fns.zig");
 const palette = @import("../palette.zig");
 const ui_math = @import("../ui_math.zig");
+const arrangement_math = @import("../arrangement_math.zig");
 const piano_math = @import("../piano_math.zig");
 const ui_state = @import("../ui_state.zig");
 const meter_math = @import("../meter_math.zig");
@@ -371,7 +372,10 @@ pub fn write_state_snapshot() void {
         state.view.beats_per_bar = @intCast(grid.beats_per_bar);
         state.view.beat_unit = @intCast(grid.beat_unit);
     }
-    if (app.timeline != raven.R_INVALID_ID) state.view.arrangement_seconds = raven.Rtimeline_get_duration(app.timeline);
+    if (app.timeline != raven.R_INVALID_ID) {
+        state.view.arrangement_seconds = raven.Rtimeline_get_duration(app.timeline);
+        raven.Rtimeline_get_view(app.timeline, &state.view.visible_start, &state.view.visible_end);
+    }
     state.view.preview_rebuilds = st.preview_rebuilds;
     var block: c_int = 0;
     while (block < st.midi_block_count) : (block += 1) {
@@ -507,18 +511,41 @@ pub fn zoom_timeline(factor: f64) void {
     raven.Rtimeline_set_view(app.timeline, new_start, new_end);
 }
 
-pub fn fit_timeline() void {
-    var longest: f64 = 0.0;
+/// From the first clip start to the last clip end over the audio clips and the MIDI clips; null when there is none.
+fn content_range() ?arrangement_math.Range {
+    var range: ?arrangement_math.Range = null;
     var i: usize = 0;
     while (i < app.clip_count) : (i += 1) {
         const binding: *const st.ClipBinding = &app.clips[i];
-        const end = ext.track_get_clip_start(app.engine, binding.track, binding.engine_clip) +
-            ext.track_get_clip_duration(app.engine, binding.track, binding.engine_clip);
-        if (end > longest) longest = end;
+        const start = ext.track_get_clip_start(app.engine, binding.track, binding.engine_clip);
+        extend_range(&range, start, start + ext.track_get_clip_duration(app.engine, binding.track, binding.engine_clip));
     }
-    var span = longest * 1.05;
-    if (span < st.SERIDIAN_FIT_MIN_SECONDS) span = st.SERIDIAN_FIT_MIN_SECONDS;
-    raven.Rtimeline_set_view(app.timeline, 0.0, span);
+    var block: c_int = 0;
+    while (block < st.midi_block_count) : (block += 1) {
+        const midi = st.midi_blocks[@intCast(block)];
+        extend_range(&range, midi.start_seconds, midi.end_seconds);
+    }
+    return range;
+}
+
+fn extend_range(range: *?arrangement_math.Range, start: f64, end: f64) void {
+    if (range.*) |r| {
+        range.* = .{ .start = @min(r.start, start), .end = @max(r.end, end) };
+    } else {
+        range.* = .{ .start = start, .end = end };
+    }
+}
+
+/// Fit: the view spans the clips, first start to last end (arrangement_math.fitView).
+pub fn fit_timeline() void {
+    const view = arrangement_math.fitView(content_range(), ruler_math.barStartSeconds(fns.ruler_grid(), 2), raven.Rtimeline_get_duration(app.timeline));
+    raven.Rtimeline_set_view(app.timeline, view.start, view.end);
+}
+
+/// The view after a session is opened: Fit, but at most 32 bars from the first clip (arrangement_math.openView).
+pub fn fit_timeline_on_open() void {
+    const view = arrangement_math.openView(content_range(), ruler_math.barStartSeconds(fns.ruler_grid(), 2), raven.Rtimeline_get_duration(app.timeline));
+    raven.Rtimeline_set_view(app.timeline, view.start, view.end);
 }
 
 pub fn on_zoom_in(button: raven.Rid, user_data: ?*anyopaque) callconv(.c) void {

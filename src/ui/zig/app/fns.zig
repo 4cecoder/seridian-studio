@@ -92,6 +92,7 @@ pub const split_at_playhead = mixer_tracks.split_at_playhead;
 pub const on_split_button = mixer_tracks.on_split_button;
 pub const zoom_timeline = mixer_tracks.zoom_timeline;
 pub const fit_timeline = mixer_tracks.fit_timeline;
+pub const fit_timeline_on_open = mixer_tracks.fit_timeline_on_open;
 pub const on_zoom_in = mixer_tracks.on_zoom_in;
 pub const on_zoom_out = mixer_tracks.on_zoom_out;
 pub const on_zoom_fit = mixer_tracks.on_zoom_fit;

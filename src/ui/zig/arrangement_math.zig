@@ -289,3 +289,83 @@ test "rebuildsBlock: an edit rebuilds the clip of its track only, an unknown cha
     }
     try testing.expectEqual(@as(usize, 8), rebuilt);
 }
+
+/// The seconds from the first clip start to the last clip end (audio clips and MIDI clips alike).
+pub const Range = struct { start: f64, end: f64 };
+
+/// The part of the arrangement on screen, in seconds.
+pub const View = struct { start: f64, end: f64 };
+
+/// What Fit and the view on open show when the session has no content: the first 24 s.
+pub const empty_view_seconds: f64 = 24.0;
+/// The margin Fit leaves on each side of the content, in bars.
+pub const fit_margin_bars: f64 = 0.25;
+/// Fit never zooms in closer than this many bars (a one-bar clip would otherwise fill the window).
+pub const fit_min_bars: f64 = 4.0;
+/// Opening a session shows at most this many bars from the first clip; a longer song scrolls.
+pub const open_max_bars: f64 = 32.0;
+
+/// Fit: the view from the first clip start to the last clip end, a margin of `fit_margin_bars` on each side, at least
+/// `fit_min_bars` wide, inside `0 .. duration`. No content (null) or an unusable bar length shows the first
+/// `empty_view_seconds` (never past `duration`).
+pub fn fitView(content: ?Range, bar_seconds: f64, duration: f64) View {
+    const empty: View = .{ .start = 0.0, .end = @min(empty_view_seconds, duration) };
+    const range = content orelse return empty;
+    if (!(std.math.isFinite(bar_seconds) and bar_seconds > 0.0)) return empty;
+    if (!(std.math.isFinite(range.start) and std.math.isFinite(range.end) and std.math.isFinite(duration))) return empty;
+    const margin = fit_margin_bars * bar_seconds;
+    const min_width = fit_min_bars * bar_seconds;
+    const start = @max(range.start - margin, 0.0);
+    const width = @max(range.end + margin - start, min_width);
+    if (width >= duration) return .{ .start = 0.0, .end = duration };
+    // Past the end of the arrangement the view moves back, so the content stays inside it.
+    const moved = @min(start, duration - width);
+    return .{ .start = moved, .end = moved + width };
+}
+
+/// The view a session opens with: `fitView`, but at most `open_max_bars` wide from its start.
+pub fn openView(content: ?Range, bar_seconds: f64, duration: f64) View {
+    const fit = fitView(content, bar_seconds, duration);
+    const widest = open_max_bars * bar_seconds;
+    if (content == null or !(widest > 0.0) or fit.end - fit.start <= widest) return fit;
+    return .{ .start = fit.start, .end = fit.start + widest };
+}
+
+test "U16 fitView: spans first clip start to last clip end plus a margin, not zoomed in on the first bars" {
+    // 2 s bars, content bar 1 to bar 28 (0 .. 54 s) of a 180 s arrangement
+    const v = fitView(.{ .start = 0.0, .end = 54.0 }, 2.0, 180.0);
+    try testing.expectEqual(@as(f64, 0.0), v.start);
+    try testing.expectApproxEqAbs(@as(f64, 54.5), v.end, 1e-9);
+    // content that starts at bar 9 (16 s): the view starts just before it
+    const w = fitView(.{ .start = 16.0, .end = 30.0 }, 2.0, 180.0);
+    try testing.expectApproxEqAbs(@as(f64, 15.5), w.start, 1e-9);
+    try testing.expectApproxEqAbs(@as(f64, 30.5), w.end, 1e-9);
+}
+
+test "U16 fitView: a tiny clip keeps the minimum width, the end stays inside the arrangement" {
+    const v = fitView(.{ .start = 0.0, .end = 1.0 }, 2.0, 180.0);
+    try testing.expectApproxEqAbs(@as(f64, 8.0), v.end - v.start, 1e-9);
+    const edge = fitView(.{ .start = 176.0, .end = 179.0 }, 2.0, 180.0);
+    try testing.expect(edge.end <= 180.0);
+    try testing.expectApproxEqAbs(@as(f64, 8.0), edge.end - edge.start, 1e-9);
+    try testing.expect(edge.start <= 176.0);
+}
+
+test "U16 fitView: no content, or a bad bar length, shows the first 24 s inside the arrangement" {
+    const none = fitView(null, 2.0, 180.0);
+    try testing.expectEqual(@as(f64, 0.0), none.start);
+    try testing.expectEqual(empty_view_seconds, none.end);
+    const bad = fitView(.{ .start = 0.0, .end = 10.0 }, 0.0, 180.0);
+    try testing.expectEqual(empty_view_seconds, bad.end);
+    const short = fitView(null, 2.0, 10.0);
+    try testing.expectEqual(@as(f64, 10.0), short.end);
+}
+
+test "U16 openView: content wider than 32 bars shows 32 bars from the first clip, shorter content is fitted" {
+    // 88 bars of song, clips from bar 1 to bar 60 (0 .. 118 s)
+    const long = openView(.{ .start = 0.0, .end = 118.0 }, 2.0, 180.0);
+    try testing.expectEqual(@as(f64, 0.0), long.start);
+    try testing.expectApproxEqAbs(@as(f64, 64.0), long.end - long.start, 1e-9);
+    const short = openView(.{ .start = 0.0, .end = 20.0 }, 2.0, 180.0);
+    try testing.expectApproxEqAbs(@as(f64, 20.5), short.end, 1e-9);
+}

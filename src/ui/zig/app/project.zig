@@ -558,6 +558,7 @@ pub fn refresh_after_load() void {
     fns.piano_roll_reload_all();
     fns.mixer_restore_view(ext.project_get_view_mixer_shown() != 0, ext.project_get_view_mixer_compact() != 0);
     fns.populate_timeline();
+    fns.fit_timeline_on_open();
     fns.track_names_refresh();
     rebuild_fx_slots();
     update_project_title();

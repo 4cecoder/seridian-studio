@@ -331,6 +331,8 @@ pub const MidiBlock = extern struct {
     timeline_track: c_int,
     /// Where the block ends, in seconds; the timeline is as long as the music needs (arrangement_math.arrangementSeconds).
     end_seconds: f64 = 0.0,
+    /// Where the block starts, in seconds (the first note); Fit spans the clips from here.
+    start_seconds: f64 = 0.0,
 };
 /// MIDI clip previews rebuilt so far; `state` reports it so a test can tell one edit rebuilt one clip.
 pub var preview_rebuilds: c_int = 0;
