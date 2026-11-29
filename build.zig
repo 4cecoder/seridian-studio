@@ -372,6 +372,8 @@ fn addRavenTests(ctx: Ctx, test_step: *std.Build.Step) void {
         step.dependOn(&b.addRunArtifact(exe).step);
     }
 
+    addRavenExamples(ctx, test_step);
+
     // The fonts embedded in the library are the TTF files of third_party they were generated from.
     const font_mod = b.createModule(.{
         .root_source_file = b.path("vendor/raven/zig/tools/verify_data.zig"),
@@ -398,6 +400,60 @@ fn addRavenTests(ctx: Ctx, test_step: *std.Build.Step) void {
         .optimize = ctx.optimize,
     });
     step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = root_check })).step);
+    test_step.dependOn(step);
+}
+
+/// Raven's example programs (vendor/raven/examples/<name>/main.zig): compiled and linked against the window-system
+/// build of libraven.a, never run here (they open a window and want a Vulkan driver). `zig build raven-examples`
+/// builds them; `zig build test` includes it so a change to the library or the API breaks the build, not a user.
+/// raven_<name> is installed under zig-out/raven-examples/ only by the step itself. `browser` needs Raven Web
+/// (RAVEN_BUILD_WEB), which Seridian does not build, and `viewport_opengl` is still C (see docs/RAVEN_ZIG.md).
+const raven_examples = [_][]const u8{
+    "hello",  "editor", "glass",  "notepad", "animations", "workspace",       "components",
+    "memory", "studio", "themes", "overlay", "effects",    "viewport_vulkan",
+};
+
+fn addRavenExamples(ctx: Ctx, test_step: *std.Build.Step) void {
+    const b = ctx.b;
+    const raven_lib = addRavenLib(ctx);
+    const optimize: std.builtin.OptimizeMode = if (ctx.optimize == .debug) .safe else ctx.optimize;
+    const step = b.step("raven-examples", "Compile and link Raven's example programs (not run)");
+    for (raven_examples) |name| {
+        const config = b.addOptions();
+        // relative to the repository root (the C build embedded an absolute path): run the examples from there
+        config.addOption([]const u8, "example_dir", b.fmt("vendor/raven/examples/{s}", .{name}));
+        config.addOption(bool, "ndebug", optimize != .debug);
+        const api = ravenApiModule(ctx);
+        const config_mod = config.createModule();
+        const example_mod = b.createModule(.{
+            .root_source_file = b.path("vendor/raven/examples/common/example.zig"),
+            .target = ctx.target,
+            .optimize = optimize,
+            .link_libc = true,
+            .pic = true,
+            .stack_check = false,
+        });
+        example_mod.addImport("raven", api);
+        example_mod.addImport("example_config", config_mod);
+        const mod = b.createModule(.{
+            .root_source_file = b.path(b.fmt("vendor/raven/examples/{s}/main.zig", .{name})),
+            .target = ctx.target,
+            .optimize = optimize,
+            .link_libc = true,
+            .pic = true,
+            .stack_check = false,
+        });
+        mod.addImport("raven", api);
+        mod.addImport("example", example_mod);
+        mod.addImport("example_config", config_mod);
+        const obj = b.addObject(.{ .name = name, .root_module = mod });
+        const link_mod = b.createModule(.{ .target = ctx.target, .optimize = optimize, .link_libc = true });
+        link_mod.addObjectFile(obj.getEmittedBin());
+        link_mod.addObjectFile(raven_lib.getEmittedBin());
+        linkRavenPlatform(ctx, link_mod);
+        const exe = b.addExecutable(.{ .name = b.fmt("raven_{s}", .{name}), .root_module = link_mod });
+        step.dependOn(&exe.step);
+    }
     test_step.dependOn(step);
 }
 

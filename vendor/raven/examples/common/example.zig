@@ -52,7 +52,7 @@ pub fn c_stderr() ?*FILE {
 }
 
 /// RAVEN_EXAMPLE_DIR: where the example finds its data files when started from any folder.
-pub const RAVEN_EXAMPLE_DIR: [:0]const u8 = config.example_dir;
+pub const RAVEN_EXAMPLE_DIR: [:0]const u8 = std.fmt.comptimePrint("{s}", .{config.example_dir});
 
 fn example_on_error(code: raven.RError, severity: raven.RSeverity, detail: [*c]const u8) callconv(.c) void {
     _ = fprintf(c_stderr(), "[Raven] %s (%s): %s\n", raven.Rerror_to_string(code), raven.Rseverity_to_string(severity), detail);
