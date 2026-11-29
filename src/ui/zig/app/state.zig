@@ -9,6 +9,7 @@ const std = @import("std");
 const raven = @import("raven");
 const palette = @import("../palette.zig");
 const dirty_mod = @import("../dirty.zig");
+const status_math = @import("../status_math.zig");
 
 const Rid = raven.Rid;
 
@@ -360,6 +361,12 @@ pub const AUTOSAVE_INTERVAL_SECONDS: f64 = 120.0;
 pub var autosave_baseline: u64 = 0;
 /// Unsaved-changes state, fed by the session signature (dirty.zig).
 pub var dirty: dirty_mod.Dirty = .{};
+/// The status bar message and when it goes away (status_math.zig).
+pub var status: status_math.Status = .{};
+/// The hint the bar shows when there is no message (the keymap summary).
+pub var status_hint: [256]u8 = std.mem.zeroes([256]u8);
+/// True while the label shows `status` rather than the hint.
+pub var status_showing: bool = false;
 pub var autosave_next_time: f64 = 0;
 
 // ---- Audio settings dialog ----

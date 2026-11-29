@@ -179,6 +179,7 @@ pub fn session_is_dirty() bool {
 /// caller (close, New, Open) may go on. A Save that did not finish, such as a cancelled Save As, stops it too.
 pub fn confirm_discard_unsaved(what: [*c]const u8) bool {
     if (!session_is_dirty()) return true;
+    fns.clear_status(); // the prompt must not sit over an old message
     var text: [160]u8 = undefined;
     _ = libc.snprintf(&text, text.len, "%s: Yes saves your changes first, No discards them, Cancel keeps the session open.", what);
     app.modal_depth += 1;
@@ -325,7 +326,7 @@ pub fn on_save_prompt_closed(content: raven.Rid, result: c_int, user_data: ?*any
         autosave_reset_baseline();
         fns.set_status("Session saved");
     } else {
-        fns.set_status("Could not save session");
+        fns.set_status_failure("Could not save session", ext.project_last_error());
     }
 }
 
@@ -419,7 +420,7 @@ pub fn save_session(choose_folder: c_int) void {
             autosave_reset_baseline();
             fns.set_status("Session saved");
         } else {
-            fns.set_status("Could not save session");
+            fns.set_status_failure("Could not save session", ext.project_last_error());
         }
         return;
     }
@@ -654,7 +655,7 @@ pub fn on_open_project(button: raven.Rid, user_data: ?*anyopaque) callconv(.c) v
         if (open_session_folder(folder) == 0) {
             fns.set_status("Session opened");
         } else {
-            fns.set_status("Could not open this session");
+            fns.set_status_failure("Could not open this session", ext.project_last_error());
         }
     } else {
         fns.set_status("Open cancelled");

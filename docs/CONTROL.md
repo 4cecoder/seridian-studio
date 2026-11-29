@@ -276,6 +276,7 @@ a command shows that command's result.
 | `view.arrangement.preview_rebuilds` | int | MIDI clip previews redrawn since the app started. A note edit redraws the clip of its track only; a tempo change or `open` redraws all of them. |
 | `view.ruler.bar_seconds`, `beats_per_bar`, `beat_unit` | number, int, int | The arrangement ruler counts in bars: the length of one bar at the current tempo, its beats, and the note value of a beat (the time signature's denominator). Bar N starts at (N-1) * `bar_seconds`; the transport's `Bar N · Beat M` uses the same rule. |
 | `view.title` | string | The title of the main window: `<session> — Seridian Studio`. The session is the last part of its folder (so it follows `open`, `save` and a copied folder), else the project name, else `Untitled Session`. |
+| `view.status` | string | What the status bar says right now, `""` when it shows its key hint. A message replaces the one before and goes after about 4 s (a failure after 10 s); a failed `open` reads `Could not open the session: <cause>`. |
 | `view.mixer_mode`, `view.mixer_layout` | string, string | `hidden`, `compact` or `full`: the mode asked for, and the layout on screen (a short window shows `full` as `compact`; a popped-out mixer reads `hidden`). |
 | `view.compact`, `view.visible_tracks` | bool, int | The mixer is compact, and how many tracks (from track 1) the strips and lanes show: 8 when full. |
 | `view.mixer` | bool | The docked mixer is wanted (see `view`). It stays `true` while the Mixer window is open and holds the strips. |

@@ -302,3 +302,11 @@ test "L2: format reports what the arrangement shows" {
     out = format(&state, &json);
     try expectContains(out.text, "\"arrangement\":{\"empty_hint\":false,\"midi_clips\":2,\"preview_notes\":791,\"seconds\":356.000,\"preview_rebuilds\":5}");
 }
+
+test "format writes the status bar text" {
+    var json: [ui_state.UI_STATE_JSON_CAPACITY]u8 = undefined;
+    var state = sampleState();
+    setText(&state.view.status, "Could not open the session: \"x\"");
+    const out = format(&state, &json);
+    try expectContains(out.text, "\"status\":\"Could not open the session: \\\"x\\\"\"");
+}

@@ -19,6 +19,7 @@ extern "c" fn rename(from: [*c]const u8, to: [*c]const u8) c_int;
 pub const UI_STATE_MAX_TRACKS = 8;
 pub const UI_STATE_NAME_CAPACITY = 64;
 pub const UI_STATE_TITLE_CAPACITY = 160;
+pub const UI_STATE_STATUS_CAPACITY = 256;
 /// Eight tracks, a 127-byte device name and up to UI_STATE_MAX_NOTES piano roll notes need more than 4096.
 pub const UI_STATE_JSON_CAPACITY = 32768;
 pub const UI_STATE_DEVICE_CAPACITY = 128;
@@ -87,6 +88,8 @@ pub const UiView = extern struct {
     /// window cannot hold the full mixer, or the Mixer window is open).
     mixer_mode: c_int,
     mixer_layout: c_int,
+    /// What the status bar says right now (empty when it shows its hint), docs/QA.md B46.
+    status: [UI_STATE_STATUS_CAPACITY]u8,
 };
 
 fn mixerModeName(mode: c_int) []const u8 {
@@ -233,6 +236,8 @@ pub export fn ui_state_format(state: ?*const UiState, buffer: [*c]u8, buffer_siz
     cursor_put(&cursor, "}");
     cursor_put(&cursor, ",\"view\":{\"title\":");
     cursor_put_json_string(&cursor, &s.view.title);
+    cursor_put(&cursor, ",\"status\":");
+    cursor_put_json_string(&cursor, &s.view.status);
     cursor_printf(&cursor, ",\"mixer\":%s,\"arrangement\":{\"empty_hint\":%s,\"midi_clips\":%d,\"preview_notes\":%d,\"seconds\":%.3f,\"preview_rebuilds\":%d},\"ruler\":{\"bar_seconds\":%.3f,\"beats_per_bar\":%d,\"beat_unit\":%d}", .{
         yes_no(s.view.mixer_shown),
         yes_no(s.view.empty_hint),

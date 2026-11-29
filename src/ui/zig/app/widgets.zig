@@ -6,6 +6,7 @@ const st = @import("state.zig");
 const ext = @import("externs.zig");
 const libc = @import("libc.zig");
 const fns = @import("fns.zig");
+const status_math = @import("../status_math.zig");
 const palette = @import("../palette.zig");
 const ui_math = @import("../ui_math.zig");
 const piano_math = @import("../piano_math.zig");
@@ -244,8 +245,41 @@ pub fn make_meter(view_index: c_int) raven.Rid {
     return meter;
 }
 
+/// Shows `message` in the status bar, replacing the one before; it goes back to the hint after a few seconds.
 pub fn set_status(message: [*c]const u8) void {
-    if (app.status_label != raven.R_INVALID_ID) raven.Rlabel_set_text(app.status_label, message);
+    st.status.set(fns.monotonic_seconds(), std.mem.span(message));
+    show_status();
+}
+
+/// Shows "<what>: <cause>" as a failure, which stays longer than an ordinary message. `cause` may be null or empty.
+pub fn set_status_failure(what: [*c]const u8, cause: [*c]const u8) void {
+    var text: [status_math.capacity]u8 = undefined;
+    const message = status_math.failureText(&text, std.mem.span(what), if (cause != null) std.mem.span(cause) else "");
+    st.status.fail(fns.monotonic_seconds(), message);
+    show_status();
+}
+
+/// Removes the message now (a prompt opens, a seek or a tab change makes it stale).
+pub fn clear_status() void {
+    st.status.clear();
+    show_status();
+}
+
+/// Puts the current message, or the hint when there is none, in the label (only when that changes the label).
+fn show_status() void {
+    if (app.status_label == raven.R_INVALID_ID) return;
+    if (st.status.visible(fns.monotonic_seconds())) |text| {
+        raven.Rlabel_set_text(app.status_label, text.ptr);
+        st.status_showing = true;
+    } else if (st.status_showing) {
+        raven.Rlabel_set_text(app.status_label, &st.status_hint);
+        st.status_showing = false;
+    }
+}
+
+/// Once per frame: an expired message gives the bar back to the hint.
+pub fn status_tick() void {
+    show_status();
 }
 
 pub fn session_has_content() c_int {
@@ -591,6 +625,7 @@ pub fn on_timeline_time(timeline: raven.Rid, seconds: f64, user_data: ?*anyopaqu
     const rate: u32 = ext.audio_engine_get_sample_rate(app.engine);
     if (rate > 0) ext.audio_engine_set_position(app.engine, @intFromFloat(seconds * @as(f64, @floatFromInt(rate))));
     update_clock(seconds);
+    clear_status(); // a seek leaves no old transport message ("Stopped at the beginning") standing
 }
 
 pub fn on_timeline_selection(timeline: raven.Rid, item: c_int, user_data: ?*anyopaque) callconv(.c) void {

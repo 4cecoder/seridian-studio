@@ -6,7 +6,7 @@
 # kills only the pid it started.
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
-#   tests: view_is_saved, export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, mixer_modes, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
+#   tests: status_bar, view_is_saved, export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, mixer_modes, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
@@ -519,6 +519,19 @@ test_ruler_follows_tempo() {
     "$CLI" bpm 120 >/dev/null 2>&1
 }
 
+test_status_bar() {
+    echo "== the status bar says what failed and clears stale messages (B46)"
+    local got dir="$WORK/b46/ok"
+    "$CLI" save "$dir" >/dev/null 2>&1
+    "$CLI" open "$WORK/b46/nonexistent" >/dev/null 2>&1
+    got="$(wait_text '.view.status | startswith("Could not open")' true)" && pass "a failed open says it failed: $(state_field '.view.status')" || fail "a failed open: status '$(state_field '.view.status')'"
+    "$CLI" open "$dir" >/dev/null 2>&1
+    got="$(wait_text '.view.status' 'Session opened from the command socket')" && pass "a good open replaces the failure" || fail "after a good open: status '$got'"
+    "$CLI" stop >/dev/null 2>&1
+    got="$(wait_text '.view.status' 'Stopped at the beginning')" && pass "stop reports itself" || fail "after stop: status '$got'"
+    got="$(wait_text '(.view | has("status")) and (.view.status == "")' true)" && pass "the message expires by itself" || fail "the message did not expire: '$(state_field '.view.status')'"
+}
+
 test_title_follows_session() {
     echo "== the window title names the session after open and save as (L4)"
     local a="$WORK/l4/alpha" b="$WORK/l4/beta" got
@@ -746,7 +759,7 @@ test_meters_move_in_playback() {
     for t in 1 2 3 4 5 6 7 8; do "$CLI" clear "$t" >/dev/null 2>&1; done
 }
 
-ALL="meters_move_in_playback mixer_modes view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
+ALL="meters_move_in_playback mixer_modes view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer status_bar"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"

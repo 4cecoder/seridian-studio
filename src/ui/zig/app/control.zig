@@ -387,7 +387,10 @@ pub fn control_save(argv: [*c][*c]u8, argc: c_int) [*c]const u8 {
 pub fn control_open_session(argv: [*c][*c]u8, argc: c_int) [*c]const u8 {
     const problem = control_check_path(argv, argc, "usage: open <path>");
     if (problem != null) return problem;
-    if (fns.open_session_folder(argv[1]) != 0) return file_problem("could not open the session", argv[1], engine_cause());
+    if (fns.open_session_folder(argv[1]) != 0) {
+        fns.set_status_failure("Could not open the session", engine_cause());
+        return file_problem("could not open the session", argv[1], engine_cause());
+    }
     fns.set_status("Session opened from the command socket");
     return null;
 }
@@ -696,6 +699,7 @@ pub export fn seridian_raven_run(engine: ?*anyopaque) callconv(.c) c_int {
         fns.mixer_layout_tick();
         fns.responsive_tick();
         control_poll();
+        fns.status_tick();
         fns.autosave_tick();
         fns.preflight_poll();
         fns.idle_inhibit_tick();

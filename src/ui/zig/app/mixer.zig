@@ -1021,6 +1021,7 @@ pub fn build_status_bar() raven.Rid {
     var hint: [256]u8 = undefined;
     // Rendered from the keymap table, so it cannot drift from the real bindings.
     if (ext.seridian_keymap_hint(&hint, hint.len) < 0) hint[0] = 0;
+    @memcpy(&st.status_hint, &hint);
     app.status_label = fns.make_label(&hint, 12.0, &st.muted_text);
     raven.Rslot_set_fill(app.status_label, 1.0);
     _ = raven.Rwidget_add_child(row, app.status_label);
