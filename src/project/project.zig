@@ -255,6 +255,13 @@ pub const ProjectHeader = struct {
     /// Loop enabled
     loop_enabled: bool = false,
 
+    /// The docked mixer is shown (false: hidden, the arrangement takes the room). Saved so a session reopens as it
+    /// was left; an older file without the key opens with the mixer shown.
+    mixer_shown: bool = true,
+
+    /// The mixer is compact (the empty tracks at the end hidden). An older file opens full.
+    mixer_compact: bool = false,
+
     /// Reserved for future use (keeps struct stable for version 1)
     _reserved: [64]u8 = std.mem.zeroes([64]u8),
 

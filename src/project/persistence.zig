@@ -209,7 +209,9 @@ fn writeProjectIni(writer: *FixedBufferWriter, project: *const Project) !void {
     try writer.print("master_volume = {d:.4}\n", .{project.header.master_volume});
     try writer.print("loop_start = {d:.6}\n", .{project.header.loop_start});
     try writer.print("loop_end = {d:.6}\n", .{project.header.loop_end});
-    try writer.print("loop_enabled = {}\n\n", .{project.header.loop_enabled});
+    try writer.print("loop_enabled = {}\n", .{project.header.loop_enabled});
+    try writer.print("mixer_shown = {}\n", .{project.header.mixer_shown});
+    try writer.print("mixer_compact = {}\n\n", .{project.header.mixer_compact});
 
     // Master effects
     try writeEffectsChain(writer, "MasterEffects", &project.master_effects);
@@ -449,6 +451,13 @@ fn parseProjectIni(project: *Project, content: []const u8) !void {
     project.header.setTimeSig(project.header.time_sig_num, project.header.time_sig_den);
 }
 
+/// "true" or "false"; null for anything else, so a damaged value leaves the default.
+fn parseBool(value: []const u8) ?bool {
+    if (std.mem.eql(u8, value, "true")) return true;
+    if (std.mem.eql(u8, value, "false")) return false;
+    return null;
+}
+
 fn parseKeyValue(project: *Project, section: []const u8, key: []const u8, value: []const u8) !void {
     // Project section
     if (std.mem.eql(u8, section, "Project")) {
@@ -468,6 +477,10 @@ fn parseKeyValue(project: *Project, section: []const u8, key: []const u8, value:
             project.header.loop_start = try std.fmt.parseFloat(f64, value);
         } else if (std.mem.eql(u8, key, "loop_end")) {
             project.header.loop_end = try std.fmt.parseFloat(f64, value);
+        } else if (std.mem.eql(u8, key, "mixer_shown")) {
+            if (parseBool(value)) |shown| project.header.mixer_shown = shown;
+        } else if (std.mem.eql(u8, key, "mixer_compact")) {
+            if (parseBool(value)) |compact| project.header.mixer_compact = compact;
         } else if (std.mem.eql(u8, key, "loop_enabled")) {
             project.header.loop_enabled = std.mem.eql(u8, value, "true");
         }
@@ -832,4 +845,30 @@ test "a time signature read from project.daw is clamped to 1..32 over 2, 4, 8 or
         try testing.expectEqual(case.num, project.header.time_sig_num);
         try testing.expectEqual(case.den, project.header.time_sig_den);
     }
+}
+
+test "the mixer view (shown, compact) round-trips through project.daw and old files keep the defaults (G7)" {
+    const testing = std.testing;
+    var project = Project.init();
+    try testing.expect(project.header.mixer_shown);
+    try testing.expect(!project.header.mixer_compact);
+    project.header.mixer_shown = false;
+    project.header.mixer_compact = true;
+    var buffer: [16384]u8 = undefined;
+    var writer = FixedBufferWriter{ .buf = &buffer };
+    try writeProjectIni(&writer, &project);
+    var loaded = Project.init();
+    try parseProjectIni(&loaded, writer.getWritten());
+    try testing.expect(!loaded.header.mixer_shown);
+    try testing.expect(loaded.header.mixer_compact);
+    // a file written before the keys existed: nothing there, the defaults stay
+    var old = Project.init();
+    try parseProjectIni(&old, "[Project]\nname = old\nbpm = 100.00\n");
+    try testing.expect(old.header.mixer_shown);
+    try testing.expect(!old.header.mixer_compact);
+    // anything but true or false is ignored
+    var odd = Project.init();
+    try parseProjectIni(&odd, "[Project]\nmixer_shown = maybe\nmixer_compact = 1\n");
+    try testing.expect(odd.header.mixer_shown);
+    try testing.expect(!odd.header.mixer_compact);
 }

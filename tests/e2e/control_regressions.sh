@@ -6,7 +6,7 @@
 # kills only the pid it started.
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
-#   tests: export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
+#   tests: view_is_saved, export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
@@ -680,7 +680,27 @@ test_export_is_bounded() {
     "$CLI" clear 2 >/dev/null 2>&1; "$CLI" bpm 120 >/dev/null 2>&1
 }
 
-ALL="export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
+test_view_is_saved() {
+    echo "== the mixer view (shown, compact) is saved in project.daw and restored by open (G7)"
+    local dir="$WORK/g7" t
+    for t in 1 2 3 4 5 6 7 8; do "$CLI" clear "$t" >/dev/null 2>&1; done
+    "$CLI" note 2 60 0 1 >/dev/null 2>&1
+    "$CLI" view arrange >/dev/null 2>&1; "$CLI" view compact >/dev/null 2>&1
+    "$CLI" save "$dir" >/dev/null 2>&1
+    grep -q '^mixer_shown = false' "$dir/project.daw" && grep -q '^mixer_compact = true' "$dir/project.daw" && pass "project.daw holds mixer_shown = false and mixer_compact = true" || fail "project.daw: $(grep '^mixer_' "$dir/project.daw" | tr '\n' ' ')"
+    "$CLI" view mixer >/dev/null 2>&1; "$CLI" view full >/dev/null 2>&1
+    [ "$(state_field .view.mixer)" = "true" ] && [ "$(state_field .view.compact)" = "false" ] && pass "the view was changed after the save" || fail "setup: $(state_field .view)"
+    "$CLI" open "$dir" >/dev/null 2>&1
+    [ "$(wait_text .view.mixer false)" = "false" ] && [ "$(wait_text .view.compact true)" = "true" ] && pass "open restores a hidden, compact mixer" || fail "after open: mixer $(state_field .view.mixer) compact $(state_field .view.compact)"
+    [ "$(wait_text .view.visible_tracks 2)" = "2" ] && pass "compact shows the 2 tracks that are used" || fail "visible tracks $(state_field .view.visible_tracks)"
+    # a session saved before these keys existed opens with the mixer shown and full
+    sed -i '/^mixer_shown/d; /^mixer_compact/d' "$dir/project.daw"
+    "$CLI" open "$dir" >/dev/null 2>&1
+    [ "$(wait_text .view.mixer true)" = "true" ] && [ "$(wait_text .view.compact false)" = "false" ] && pass "an older file without the keys opens shown and full" || fail "old file: mixer $(state_field .view.mixer) compact $(state_field .view.compact)"
+    "$CLI" clear 2 >/dev/null 2>&1
+}
+
+ALL="view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"

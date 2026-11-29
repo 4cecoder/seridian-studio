@@ -270,6 +270,7 @@ pub fn validate_session_name(name: [*c]const u8) [*c]const u8 {
 /// right before every save. The instrument is stored as its engine type, or -1 for none.
 pub fn project_capture_mixer() void {
     ext.project_set_master_volume(app.master_gain);
+    ext.project_set_view(@intFromBool(app.mixer_hidden == 0), @intFromBool(app.mixer_compact != 0));
     _ = ext.project_capture_engine(app.engine);
     var i: c_int = 0;
     while (i < st.SERIDIAN_PROJECT_TRACKS and i < st.SERIDIAN_TRACK_COUNT) : (i += 1) {
@@ -475,6 +476,7 @@ pub fn refresh_after_load() void {
     ext.audio_engine_set_tempo(app.engine, bpm);
     fns.piano_undo_reset();
     fns.piano_roll_reload_all();
+    fns.mixer_restore_view(ext.project_get_view_mixer_shown() != 0, ext.project_get_view_mixer_compact() != 0);
     fns.populate_timeline();
     fns.track_names_refresh();
     rebuild_fx_slots();

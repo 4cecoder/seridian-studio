@@ -128,6 +128,27 @@ export fn project_set_time_sig(num: c_int, den: c_int) callconv(.c) c_int {
     return 0;
 }
 
+/// Stores which view the session was left in: the docked mixer shown (1) or hidden (0) and compact (1) or full (0).
+/// Not a session edit: it does not mark the project dirty.
+export fn project_set_view(mixer_shown: c_int, mixer_compact: c_int) callconv(.c) void {
+    if (g_project) |project| {
+        project.header.mixer_shown = mixer_shown != 0;
+        project.header.mixer_compact = mixer_compact != 0;
+    }
+}
+
+/// 1 when the loaded session was saved with the docked mixer shown (also for files that do not say).
+export fn project_get_view_mixer_shown() callconv(.c) c_int {
+    const project = g_project orelse return 1;
+    return @intFromBool(project.header.mixer_shown);
+}
+
+/// 1 when the loaded session was saved with a compact mixer.
+export fn project_get_view_mixer_compact() callconv(.c) c_int {
+    const project = g_project orelse return 0;
+    return @intFromBool(project.header.mixer_compact);
+}
+
 /// Get master volume
 export fn project_get_master_volume() callconv(.c) f32 {
     if (g_project) |project| {
@@ -771,4 +792,15 @@ test "project_set_time_sig takes 1..32 over 2, 4, 8, 16 and refuses the rest (G8
     try std.testing.expectEqual(@as(c_int, 8), project_get_time_sig_den());
     try std.testing.expectEqual(@as(c_int, 0), project_set_time_sig(32, 2));
     try std.testing.expectEqual(@as(c_int, 32), project_get_time_sig_num());
+}
+
+test "the mixer view is stored through the C API and does not dirty the project (G7)" {
+    var allocator: std.mem.Allocator = std.testing.allocator;
+    try std.testing.expectEqual(@as(c_int, 0), project_init(@ptrCast(&allocator)));
+    defer project_deinit();
+    try std.testing.expectEqual(@as(c_int, 1), project_get_view_mixer_shown());
+    try std.testing.expectEqual(@as(c_int, 0), project_get_view_mixer_compact());
+    project_set_view(0, 1);
+    try std.testing.expectEqual(@as(c_int, 0), project_get_view_mixer_shown());
+    try std.testing.expectEqual(@as(c_int, 1), project_get_view_mixer_compact());
 }

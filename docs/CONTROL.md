@@ -179,7 +179,9 @@ note, an instrument or a clip on a hidden track shows it again. The header of th
 The same switch is Ctrl+M in the window, listed in the help under View. It is the Control key on every platform: Super+M
 is the window manager's on Linux and Cmd+M minimizes on macOS, so neither is bound. While the Mixer window is
 popped out (Ctrl+Shift+M) the docked mixer is collapsed anyway; the choice is kept and applies when the window docks
-again. The choice lives for the session only: it is not saved in the project and a restart shows the mixer again.
+again. `save` writes the choice into `project.daw` (`mixer_shown` and `mixer_compact`, `true` or `false`) and `open` puts it back; a
+project file without the keys, or with another value, opens with the mixer shown and full. Changing the view does not make
+the session count as modified. A restart without opening a session still shows the mixer, full.
 `state` reports it as `view.mixer`. The words are lower case only. The raw socket refuses any other word, or none, with
 ```
 error: usage: view mixer|arrange|toggle|compact|full

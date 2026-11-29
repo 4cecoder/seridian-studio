@@ -868,6 +868,15 @@ pub fn track_visibility_tick() void {
     mixer_apply_track_visibility();
 }
 
+/// Puts the mixer back as a session was saved: shown or hidden, compact or full. The timeline is rebuilt by the
+/// caller (open), which also applies the track visibility.
+pub fn mixer_restore_view(shown: bool, compact: bool) void {
+    app.mixer_hidden = if (shown) 0 else 1;
+    app.mixer_compact = if (compact) 1 else 0;
+    mixer_apply_visibility();
+    popout_buttons_sync();
+}
+
 /// Ctrl+M and the `view` socket command. Returns whether the mixer is wanted afterwards.
 pub fn mixer_set_view(command: layout_math.ViewCommand) bool {
     const shown = layout_math.applyView(command, app.mixer_hidden == 0);

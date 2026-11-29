@@ -248,6 +248,7 @@ pub const build_mixer_panel = mixer.build_mixer_panel;
 pub const build_track_mixer = mixer.build_track_mixer;
 pub const mixer_view_init = mixer.mixer_view_init;
 pub const mixer_popout_is_open = mixer.mixer_popout_is_open;
+pub const mixer_restore_view = mixer.mixer_restore_view;
 pub const popout_buttons_sync = mixer.popout_buttons_sync;
 pub const mixer_read_geometry = mixer.mixer_read_geometry;
 pub const mixer_log_place = mixer.mixer_log_place;
