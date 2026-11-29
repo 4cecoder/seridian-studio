@@ -33,5 +33,6 @@ test {
     _ = @import("ruler_math.zig");
     _ = @import("title_math.zig");
     _ = @import("status_math.zig");
+    _ = @import("prompt_math.zig");
     _ = @import("responsive_math.zig");
 }

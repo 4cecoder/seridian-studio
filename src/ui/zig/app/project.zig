@@ -12,6 +12,7 @@ const piano_math = @import("../piano_math.zig");
 const ui_state = @import("../ui_state.zig");
 const title_math = @import("../title_math.zig");
 const dirty_mod = @import("../dirty.zig");
+const prompt_math = @import("../prompt_math.zig");
 const window_input = @import("../window_input.zig");
 
 const app = &st.app;
@@ -115,6 +116,17 @@ pub fn rebuild_fx_slots() void {
     }
 }
 
+/// The name the header, the window title and the prompts give the session (see title_math.zig).
+pub fn session_name(buffer: *[title_math.max_name_bytes]u8) []const u8 {
+    const project_name: [*c]const u8 = ext.project_get_name();
+    const folder: [*c]const u8 = ext.project_get_folder_path();
+    return title_math.sessionName(
+        buffer,
+        if (project_name != null) std.mem.span(@as([*:0]const u8, @ptrCast(project_name))) else "",
+        if (folder != null) std.mem.span(@as([*:0]const u8, @ptrCast(folder))) else null,
+    );
+}
+
 /// What the header and title showed last: the dot appears and goes without a New, Open or Save.
 var shown_dirty: bool = false;
 
@@ -128,13 +140,8 @@ pub fn dirty_marker_tick() void {
 /// and from the socket alike.
 pub fn update_project_title() void {
     var name_buffer: [title_math.max_name_bytes]u8 = undefined;
-    const project_name: [*c]const u8 = ext.project_get_name();
+    const name = session_name(&name_buffer);
     const folder: [*c]const u8 = ext.project_get_folder_path();
-    const name = title_math.sessionName(
-        &name_buffer,
-        if (project_name != null) std.mem.span(@as([*:0]const u8, @ptrCast(project_name))) else "",
-        if (folder != null) std.mem.span(@as([*:0]const u8, @ptrCast(folder))) else null,
-    );
     var marked_buffer: [title_math.max_name_bytes + title_math.dirty_mark.len]u8 = undefined;
     const dirty = session_is_dirty();
     const marked = title_math.markedName(&marked_buffer, name, dirty);
@@ -187,19 +194,45 @@ pub fn session_is_dirty() bool {
     return dirty_mod.needsPrompt(&st.dirty);
 }
 
-/// Asks "Save changes?" when the session is dirty (Yes saves, No discards, Cancel stops). Returns true when the
+const prompt_cancel = 0;
+const prompt_save = 1;
+const prompt_discard = 2;
+
+/// Asks "Save changes?" when the session is dirty (Save saves, Don't Save discards, Cancel stops). Returns true when the
 /// caller (close, New, Open) may go on. A Save that did not finish, such as a cancelled Save As, stops it too.
-pub fn confirm_discard_unsaved(what: [*c]const u8) bool {
+pub fn confirm_discard_unsaved(purpose: prompt_math.Purpose) bool {
     if (!session_is_dirty()) return true;
     fns.clear_status(); // the prompt must not sit over an old message
-    var text: [160]u8 = undefined;
-    _ = libc.snprintf(&text, text.len, "%s: Yes saves your changes first, No discards them, Cancel keeps the session open.", what);
+    var name_buffer: [title_math.max_name_bytes]u8 = undefined;
+    var title_buffer: [prompt_math.text_capacity]u8 = undefined;
+    var body_buffer: [prompt_math.text_capacity]u8 = undefined;
+    var title_text: [prompt_math.text_capacity + 1]u8 = undefined;
+    var body_text: [prompt_math.text_capacity + 1]u8 = undefined;
+    const title = prompt_math.title(&title_buffer, session_name(&name_buffer));
+    const body = prompt_math.body(&body_buffer, purpose);
+    @memcpy(title_text[0..title.len], title);
+    title_text[title.len] = 0;
+    @memcpy(body_text[0..body.len], body);
+    body_text[body.len] = 0;
+
+    const column = fns.make_column(12.0);
+    _ = raven.Rwidget_add_child(column, fns.make_label(&title_text, 15.0, &st.accent_cyan));
+    _ = raven.Rwidget_add_child(column, fns.make_wrapped_label(&body_text, 12.0, &st.muted_text));
+    const buttons = fns.make_row(10.0);
+    _ = fns.add_button(buttons, prompt_math.cancel_label, &on_recovery_choice, @ptrFromInt(prompt_cancel), raven.R_BUTTON_FLAT);
+    _ = fns.add_button(buttons, prompt_math.discard_label, &on_recovery_choice, @ptrFromInt(prompt_discard), raven.R_BUTTON_FLAT);
+    _ = fns.add_button(buttons, prompt_math.save_label, &on_recovery_choice, @ptrFromInt(prompt_save), raven.R_BUTTON_PRIMARY);
+    _ = raven.Rwidget_add_child(column, buttons);
+    const panel = fns.make_panel(column, 16.0);
+    raven.Rwidget_set_size(panel, 440.0, -1.0);
+
     app.modal_depth += 1;
-    const result: c_int = @bitCast(raven.Rmessage_box(app.window, "Save changes?", &text, raven.R_MESSAGE_YES_NO_CANCEL));
+    const result = raven.Rdialog_run(app.window, panel);
     app.modal_depth -= 1;
+    // Escape or any other way of dismissing the dialog is Cancel: nothing is saved or thrown away.
     const answer: dirty_mod.Answer = switch (result) {
-        raven.R_MESSAGE_RESULT_YES => .yes,
-        raven.R_MESSAGE_RESULT_NO => .no,
+        prompt_save => .yes,
+        prompt_discard => .no,
         else => .cancel,
     };
     switch (dirty_mod.decide(answer)) {
@@ -222,7 +255,7 @@ pub fn confirm_discard_unsaved(what: [*c]const u8) bool {
 pub fn on_new_project(button: raven.Rid, user_data: ?*anyopaque) callconv(.c) void {
     _ = button;
     _ = user_data;
-    if (!confirm_discard_unsaved("New session")) {
+    if (!confirm_discard_unsaved(.new_session)) {
         fns.set_status("New session cancelled");
         return;
     }
@@ -660,7 +693,7 @@ pub fn on_open_project(button: raven.Rid, user_data: ?*anyopaque) callconv(.c) v
     const folder = raven.Rfile_dialog_select_folder(&dialog);
     app.modal_depth -= 1;
     if (folder != null and folder[0] != 0) {
-        if (!confirm_discard_unsaved("Open")) {
+        if (!confirm_discard_unsaved(.open_session)) {
             fns.set_status("Open cancelled");
             return;
         }
@@ -678,7 +711,7 @@ pub fn on_window_close(window: raven.Rid, user_data: ?*anyopaque) callconv(.c) c
     _ = window;
     _ = user_data;
     // Cancel (or an unfinished Save) keeps the window open and leaves the recovery copy as it is.
-    if (!confirm_discard_unsaved("Close")) return raven.R_FALSE;
+    if (!confirm_discard_unsaved(.close_window)) return raven.R_FALSE;
     ext.audio_engine_stop(app.engine);
     fns.piano_undo_reset();
     _ = ext.recovery_mark_clean();
