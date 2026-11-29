@@ -653,6 +653,12 @@ pub export fn seridian_raven_run(engine: ?*anyopaque) callconv(.c) c_int {
     if (window_input.seridian_window_input_add(&fns.piano_key_handler, null) != 0) fns.set_status("Piano keys are unavailable");
 
     fns.populate_timeline();
+    {
+        var window_width: c_int = 0;
+        var window_height: c_int = 0;
+        raven.Rwindow_get_size(app.window, &window_width, &window_height);
+        fns.mixer_set_default(window_height);
+    }
     raven.Rwindow_show(app.window);
     fns.popout_restore();
     fns.mixer_popout_restore();
@@ -687,6 +693,7 @@ pub export fn seridian_raven_run(engine: ?*anyopaque) callconv(.c) c_int {
         fns.popout_poll_geometry();
         fns.mixer_popout_poll();
         fns.track_visibility_tick();
+        fns.mixer_layout_tick();
         fns.responsive_tick();
         control_poll();
         fns.autosave_tick();

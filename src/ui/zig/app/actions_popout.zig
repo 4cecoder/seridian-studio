@@ -116,7 +116,7 @@ pub fn run_action_for(action: ext.SeridianAction, from_popout: c_int) void {
             toggle_window_maximized(app.window);
         },
         ext.SERIDIAN_ACTION_TOGGLE_MIXER => {
-            _ = fns.mixer_set_view(.toggle);
+            fns.mixer_cycle();
         },
         else => {},
     }

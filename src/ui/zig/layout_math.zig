@@ -78,6 +78,14 @@ pub fn planBody(body: f32, wanted: MixerMode, track_count: usize) BodyPlan {
     return .{ .mode = .compact, .mixer_height = compact_dock_height, .arrangement_height = @max(0.0, body - body_gap - compact_dock_height) };
 }
 
+/// The narrowest window whose compact dock still has room for the master next to the track's controls.
+pub const compact_master_min_width: f32 = 1000.0;
+
+/// Whether the compact dock shows the master fader and meter at this window width.
+pub fn compactDockShowsMaster(window_width: f32) bool {
+    return window_width >= compact_master_min_width;
+}
+
 /// What the `view` socket command asks for.
 pub const ViewCommand = enum { mixer, arrange, toggle, compact, full };
 
@@ -105,6 +113,16 @@ pub fn applyDensity(command: ViewCommand, compact: bool) bool {
         .compact => true,
         .full => false,
         .mixer, .arrange, .toggle => compact,
+    };
+}
+
+/// Whether the docked mixer is the compact dock (one slim strip) after `command`, given whether it is now: `compact`
+/// asks for it, `full` for the channel strips, the others leave it.
+pub fn applySlim(command: ViewCommand, slim: bool) bool {
+    return switch (command) {
+        .compact => true,
+        .full => false,
+        .mixer, .arrange, .toggle => slim,
     };
 }
 
@@ -372,4 +390,20 @@ test "planBody: sweeping window sizes 760..2560 x 600..1440, the arrangement min
 test "bodyHeight: the window less the header, transport and status rows" {
     try testing.expectEqual(@as(f32, 700.0 - body_reserved), bodyHeight(700.0));
     try testing.expectEqual(@as(f32, 0.0), bodyHeight(100.0));
+}
+
+test "compactDockShowsMaster: the master leaves the compact dock below 1000 px so the track controls are not clipped" {
+    try testing.expect(!compactDockShowsMaster(760.0));
+    try testing.expect(!compactDockShowsMaster(999.0));
+    try testing.expect(compactDockShowsMaster(1000.0));
+    try testing.expect(compactDockShowsMaster(2560.0));
+}
+
+test "applySlim: compact asks for the dock, full for the strips, the rest leave it" {
+    try testing.expect(applySlim(.compact, false));
+    try testing.expect(!applySlim(.full, true));
+    for ([_]ViewCommand{ .mixer, .arrange, .toggle }) |c| {
+        try testing.expect(applySlim(c, true));
+        try testing.expect(!applySlim(c, false));
+    }
 }

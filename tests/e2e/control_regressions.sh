@@ -6,7 +6,7 @@
 # kills only the pid it started.
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
-#   tests: view_is_saved, export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
+#   tests: view_is_saved, export_is_bounded, time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, mixer_modes, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
@@ -543,7 +543,7 @@ test_compact_mixer() {
     "$CLI" note 3 60 0 1 >/dev/null 2>&1
     # a track holds something when it has notes, an instrument or is armed; the piano roll's track stays too
     expected_visible() { "$CLI" state >/dev/null 2>&1; jq '([.tracks[] | select(.instrument != "" or .midi_notes > 0 or .armed) | .index] + [.piano_roll.track] | max) + 1' "$STATE"; }
-    [ "$(state_field '.view.compact')" = "false" ] && pass "the mixer starts full" || fail "the mixer starts full"
+    [ "$(state_field '.view.compact')" = "false" ] && pass "no empty track is hidden at start (the start mode is the compact dock, not the density)" || fail "empty tracks are hidden at start"
     [ "$(wait_text '.view.visible_tracks' 8)" = "8" ] && pass "full shows 8 tracks" || fail "full shows $(state_field '.view.visible_tracks') tracks"
     reply="$("$CLI" view compact 2>&1)"
     [ "$reply" = "ok mixer compact (mixer shown)" ] && pass "view compact: $reply" || fail "view compact: '$reply'"
@@ -573,6 +573,26 @@ test_compact_mixer() {
     [ "$(state_field '.piano_roll.track')" = "$((want - 1))" ] && pass "the piano roll follows to track $want" || fail "the piano roll shows track $(state_field '.piano_roll.track')"
     "$CLI" view full >/dev/null 2>&1
     for t in 3; do "$CLI" clear "$t" >/dev/null 2>&1; done
+}
+
+test_mixer_modes() {
+    echo "== the mixer starts as the compact dock in a window up to 1100 px high; view words and layout (U15)"
+    local reply
+    # the headless window is 1440x920: the default is the compact dock, and it is on screen as such
+    [ "$(state_field '.view.mixer_mode')" = "compact" ] && pass "the mixer starts compact (window 920 px high)" || fail "start mode: $(state_field '.view.mixer_mode')"
+    [ "$(state_field '.view.mixer_layout')" = "compact" ] && pass "and the compact dock is what is laid out" || fail "start layout: $(state_field '.view.mixer_layout')"
+    reply="$("$CLI" view full 2>&1)"
+    [ "$reply" = "ok mixer full (mixer shown)" ] && pass "view full keeps its reply: $reply" || fail "view full: '$reply'"
+    [ "$(wait_text '.view.mixer_mode' full)" = "full" ] && pass "view full asks for the full mixer" || fail "mode after view full: $(state_field '.view.mixer_mode')"
+    # 920 px is too short to keep the arrangement its minimum next to the full mixer (layout_math.planBody)
+    [ "$(wait_text '.view.mixer_layout' compact)" = "compact" ] && pass "which a 920 px window shows as the compact dock" || fail "layout after view full: $(state_field '.view.mixer_layout')"
+    reply="$("$CLI" view arrange 2>&1)"
+    [ "$reply" = "ok mixer hidden" ] && [ "$(wait_text '.view.mixer_mode' hidden)" = "hidden" ] && [ "$(state_field '.view.mixer_layout')" = "hidden" ] && pass "view arrange hides it: mode and layout hidden" || fail "view arrange: '$reply' mode $(state_field '.view.mixer_mode')"
+    reply="$("$CLI" view toggle 2>&1)"
+    [ "$reply" = "ok mixer shown" ] && [ "$(wait_text '.view.mixer_mode' full)" = "full" ] && pass "view toggle brings back what was asked for (full)" || fail "view toggle: '$reply' mode $(state_field '.view.mixer_mode')"
+    reply="$("$CLI" view compact 2>&1)"
+    [ "$reply" = "ok mixer compact (mixer shown)" ] && [ "$(wait_text '.view.mixer_mode' compact)" = "compact" ] && pass "view compact: mode compact, $reply" || fail "view compact: '$reply' mode $(state_field '.view.mixer_mode')"
+    "$CLI" view full >/dev/null 2>&1
 }
 
 test_symlinked_session_saves() {
@@ -696,11 +716,11 @@ test_view_is_saved() {
     # a session saved before these keys existed opens with the mixer shown and full
     sed -i '/^mixer_shown/d; /^mixer_compact/d' "$dir/project.daw"
     "$CLI" open "$dir" >/dev/null 2>&1
-    [ "$(wait_text .view.mixer true)" = "true" ] && [ "$(wait_text .view.compact false)" = "false" ] && pass "an older file without the keys opens shown and full" || fail "old file: mixer $(state_field .view.mixer) compact $(state_field .view.compact)"
+    [ "$(wait_text .view.mixer true)" = "true" ] && [ "$(wait_text .view.compact false)" = "false" ] && [ "$(state_field .view.mixer_mode)" = "full" ] && pass "an older file without the keys opens shown and full" || fail "old file: mixer $(state_field .view.mixer) compact $(state_field .view.compact) mode $(state_field .view.mixer_mode)"
     "$CLI" clear 2 >/dev/null 2>&1
 }
 
-ALL="view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
+ALL="view_is_saved export_is_bounded time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer mixer_modes"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"

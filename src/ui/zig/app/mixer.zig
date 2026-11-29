@@ -13,6 +13,7 @@ const arrangement_math = @import("../arrangement_math.zig");
 const ui_state = @import("../ui_state.zig");
 const window_input = @import("../window_input.zig");
 const layout_math = @import("../layout_math.zig");
+const mixer_compact = @import("mixer_compact.zig");
 
 const app = &st.app;
 
@@ -320,7 +321,7 @@ pub fn on_mixer_toggle_button(button: raven.Rid, user_data: ?*anyopaque) callcon
 pub fn on_mixer_compact_button(button: raven.Rid, user_data: ?*anyopaque) callconv(.c) void {
     _ = button;
     _ = user_data;
-    _ = mixer_set_view(if (app.mixer_compact == 0) .compact else .full);
+    _ = mixer_set_view(if (app.mixer_slim == 0) .compact else .full);
 }
 
 /// Header row of a mixer: the title and a menu that pops the Mixer out or docks it back.
@@ -347,14 +348,23 @@ pub fn build_mixer_header(view: [*c]st.MixerView) raven.Rid {
 pub fn build_mixer_panel(view: [*c]st.MixerView, window: raven.Rid) raven.Rid {
     const stack = fns.make_column(8.0);
     view.*.window = window;
-    _ = raven.Rwidget_add_child(stack, build_mixer_header(view));
+    const header = build_mixer_header(view);
+    view.*.header = header;
+    _ = raven.Rwidget_add_child(stack, header);
     const channels = fns.make_row(8.0);
+    view.*.channels = channels;
     var i: c_int = 0;
     while (i < st.SERIDIAN_TRACK_COUNT) : (i += 1) {
         _ = raven.Rwidget_add_child(channels, build_track_strip(view, i));
     }
     _ = raven.Rwidget_add_child(channels, build_master_strip(view));
     _ = raven.Rwidget_add_child(stack, channels);
+    // The docked mixer also holds the compact dock: one slim row that replaces the header and the strips.
+    if (view == &app.mixers[st.MIXER_VIEW_DOCK]) {
+        const compact_row = mixer_compact.build(view);
+        view.*.compact_row = compact_row;
+        _ = raven.Rwidget_add_child(stack, compact_row);
+    }
     const panel = fns.make_panel(stack, 12.0);
     view.*.root = panel;
     return panel;
@@ -373,6 +383,9 @@ pub fn mixer_view_init(view: [*c]st.MixerView) void {
     view.*.root = raven.R_INVALID_ID;
     view.*.menu = raven.R_INVALID_ID;
     view.*.menu_item = raven.R_INVALID_ID;
+    view.*.header = raven.R_INVALID_ID;
+    view.*.channels = raven.R_INVALID_ID;
+    view.*.compact_row = raven.R_INVALID_ID;
     view.*.toggle_button = raven.R_INVALID_ID;
     view.*.compact_button = raven.R_INVALID_ID;
     view.*.header_title = raven.R_INVALID_ID;
@@ -409,7 +422,7 @@ pub fn popout_buttons_sync() void {
     while (i < st.MIXER_VIEW_COUNT) : (i += 1) {
         const view: *st.MixerView = &app.mixers[@intCast(i)];
         if (view.toggle_button != raven.R_INVALID_ID) raven.Rbutton_set_text(view.toggle_button, if (mixer_out != 0) "Dock" else "Pop out");
-        if (view.compact_button != raven.R_INVALID_ID) raven.Rbutton_set_text(view.compact_button, if (app.mixer_compact != 0) "Full" else "Compact");
+        if (view.compact_button != raven.R_INVALID_ID) raven.Rbutton_set_text(view.compact_button, if (app.mixer_slim != 0) "Full" else "Compact");
         if (view.menu_item != raven.R_INVALID_ID) {
             raven.Rmenu_item_set_text(view.menu_item, if (mixer_out != 0) "Dock Mixer (Ctrl+Shift+M)" else "Pop out Mixer (Ctrl+Shift+M)");
         }
@@ -833,13 +846,49 @@ pub fn mixer_popout_open(restore: c_int, x_: c_int, y_: c_int, width_: c_int, he
     fns.set_status("Mixer popped out");
 }
 
-/// Shows or collapses the docked mixer from `app.mixer_hidden` and the Mixer window; a collapsed panel gives its room
-/// to the arrangement (the tab view fills what is left).
+/// The mode the docked mixer is asked for: hidden, the compact dock or the full strips.
+pub fn mixer_wanted_mode() layout_math.MixerMode {
+    return layout_math.modeOf(app.mixer_hidden == 0, app.mixer_slim != 0);
+}
+
+/// The mode on screen: the wanted one, except that a full mixer in a window too short to keep the arrangement its
+/// minimum is the compact dock (layout_math.planBody), and a popped-out mixer leaves nothing docked.
+pub fn mixer_effective_mode() layout_math.MixerMode {
+    if (mixer_popout_is_open() != 0) return .hidden;
+    var width: c_int = 0;
+    var height: c_int = 0;
+    if (app.window != raven.R_INVALID_ID) raven.Rwindow_get_size(app.window, &width, &height);
+    if (height <= 0) return mixer_wanted_mode();
+    return layout_math.planBody(layout_math.bodyHeight(@floatFromInt(height)), mixer_wanted_mode(), @intCast(@max(app.visible_tracks, 1))).mode;
+}
+
+/// Shows the docked mixer as `mixer_effective_mode` says: the header and strips (full), the one-row dock (compact)
+/// or nothing (hidden, or popped out); a collapsed panel gives its room to the arrangement (the tab view fills what
+/// is left). Called when the wish changes and once a frame, because a resize can change the answer.
 pub fn mixer_apply_visibility() void {
-    const dock_root = app.mixers[st.MIXER_VIEW_DOCK].root;
-    if (dock_root == raven.R_INVALID_ID) return;
-    const visible = layout_math.dockVisible(app.mixer_hidden == 0, mixer_popout_is_open() != 0);
-    raven.Rwidget_set_visibility(dock_root, if (visible) raven.R_VISIBLE else raven.R_COLLAPSED);
+    const view = &app.mixers[st.MIXER_VIEW_DOCK];
+    if (view.root == raven.R_INVALID_ID) return;
+    const mode = mixer_effective_mode();
+    const popped_out = mixer_popout_is_open() != 0;
+    const visible = layout_math.dockVisible(app.mixer_hidden == 0, popped_out);
+    app.mixer_layout = @intFromEnum(mode);
+    raven.Rwidget_set_visibility(view.root, if (visible) raven.R_VISIBLE else raven.R_COLLAPSED);
+    raven.Rwidget_set_visibility(view.header, if (mode == .full) raven.R_VISIBLE else raven.R_COLLAPSED);
+    raven.Rwidget_set_visibility(view.channels, if (mode == .full) raven.R_VISIBLE else raven.R_COLLAPSED);
+    if (view.compact_row != raven.R_INVALID_ID) {
+        raven.Rwidget_set_visibility(view.compact_row, if (mode == .compact) raven.R_VISIBLE else raven.R_COLLAPSED);
+    }
+}
+
+/// Once a frame: re-plans the vertical split for the window height and keeps the compact dock in step with the engine.
+pub fn mixer_layout_tick() void {
+    const before = app.mixer_layout;
+    mixer_apply_visibility();
+    if (before != app.mixer_layout) popout_buttons_sync();
+    var width: c_int = 0;
+    var height: c_int = 0;
+    if (app.window != raven.R_INVALID_ID) raven.Rwindow_get_size(app.window, &width, &height);
+    mixer_compact.sync(@floatFromInt(width));
 }
 
 /// Collapses the strips of the tracks past `app.visible_tracks` in both mixers (the master strip stays).
@@ -873,8 +922,44 @@ pub fn track_visibility_tick() void {
 pub fn mixer_restore_view(shown: bool, compact: bool) void {
     app.mixer_hidden = if (shown) 0 else 1;
     app.mixer_compact = if (compact) 1 else 0;
+    app.mixer_slim = app.mixer_compact;
     mixer_apply_visibility();
     popout_buttons_sync();
+}
+
+/// The startup default (layout_math.defaultMixerMode): the compact dock when the window is 1100 px high or less, else
+/// the full strips. It sets the dock only; the empty tracks stay shown until `view compact` hides them.
+pub fn mixer_set_default(window_height: c_int) void {
+    const mode = layout_math.defaultMixerMode(if (window_height > 0) @intCast(window_height) else 0);
+    app.mixer_hidden = 0;
+    app.mixer_compact = 0;
+    app.mixer_slim = if (mode == .compact) 1 else 0;
+    mixer_apply_visibility();
+    popout_buttons_sync();
+}
+
+/// Ctrl+M: hidden, then the compact dock, then the full strips, then hidden again.
+pub fn mixer_cycle() void {
+    const next = layout_math.nextMixerMode(mixer_wanted_mode());
+    app.mixer_hidden = if (next == .hidden) 1 else 0;
+    if (next != .hidden) app.mixer_slim = if (next == .compact) 1 else 0;
+    // the empty tracks come back with the full strips; the compact dock of the cycle does not hide any
+    if (next != .compact or app.mixer_slim == 0) app.mixer_compact = 0;
+    mixer_apply_visibility();
+    popout_buttons_sync();
+    track_visibility_tick();
+    if (mixer_popout_is_open() != 0) {
+        fns.set_status("The mixer is in its own window; the choice applies when it docks again");
+        return;
+    }
+    switch (next) {
+        .hidden => fns.set_status("Mixer hidden: the arrangement has the room"),
+        .compact => fns.set_status("Mixer compact: one slim strip for the selected track and the master"),
+        .full => fns.set_status(if (mixer_effective_mode() == .full)
+            "Mixer full: every channel strip"
+        else
+            "Mixer full asked for, but the window is too short to keep the arrangement its room: showing the compact strip"),
+    }
 }
 
 /// Ctrl+M and the `view` socket command. Returns whether the mixer is wanted afterwards.
@@ -883,15 +968,21 @@ pub fn mixer_set_view(command: layout_math.ViewCommand) bool {
     app.mixer_hidden = if (shown) 0 else 1;
     mixer_apply_visibility();
     const compact = layout_math.applyDensity(command, app.mixer_compact != 0);
-    if (compact != (app.mixer_compact != 0)) {
+    const slim = layout_math.applySlim(command, app.mixer_slim != 0);
+    if (compact != (app.mixer_compact != 0) or slim != (app.mixer_slim != 0)) {
         app.mixer_compact = if (compact) 1 else 0;
+        app.mixer_slim = if (slim) 1 else 0;
+        mixer_apply_visibility();
         popout_buttons_sync();
         track_visibility_tick();
     }
     const popped_out = mixer_popout_is_open() != 0;
     switch (command) {
         .compact => fns.set_status("Compact mixer: the empty tracks at the end are hidden"),
-        .full => fns.set_status("Full mixer: every track is shown"),
+        .full => fns.set_status(if (mixer_effective_mode() == .full or !shown or popped_out)
+            "Full mixer: every track is shown"
+        else
+            "Full mixer asked for, but the window is too short to keep the arrangement its room: showing the compact strip"),
         .mixer, .arrange, .toggle => if (popped_out) {
             // the docked panel is collapsed while the Mixer window is open: do not claim a change that cannot be seen
             fns.set_status("The mixer is in its own window; the choice applies when it docks again");

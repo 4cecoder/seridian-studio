@@ -99,6 +99,10 @@ pub const MixerView = extern struct {
     root: Rid,
     menu: Rid,
     menu_item: Rid,
+    /// The header row, the row of channel strips, and the compact dock's one-row strip (docked mixer only).
+    header: Rid,
+    channels: Rid,
+    compact_row: Rid,
     /// "Pop out" / "Dock" in the header.
     toggle_button: Rid,
     /// "Compact" / "Full" in the header.
@@ -162,6 +166,12 @@ pub const SeridianApp = extern struct {
     mixer_hidden: c_int,
     /// 1 while the mixer is compact: the strips and lanes of the empty tracks at the end are hidden. Per session.
     mixer_compact: c_int,
+    /// 1 while the docked mixer is the compact dock (one slim strip) rather than the full channel strips. Whenever
+    /// `mixer_compact` is 1 this is 1 too; the startup default sets this alone.
+    mixer_slim: c_int,
+    /// The layout on screen now, as a layout_math.MixerMode (0 hidden, 1 compact dock, 2 full): the full mixer falls
+    /// back to the compact dock when the window is too short to keep the arrangement its minimum.
+    mixer_layout: c_int,
     /// How many tracks, from the first, the strips and lanes show now (layout_math.visibleTrackCount).
     visible_tracks: c_int,
     /// The `wm size` / `wm place` step waits for the window to map.
