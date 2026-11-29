@@ -7,6 +7,8 @@ is a command, instruments are physical models that ship in the binary, and the l
 Where the product stands today is in `docs/STATUS.md`. Detailed findings are in `docs/QA.md`
 (bugs, UI/UX, gaps, features), `docs/COMPETITIVE.md` and `docs/PAIN_POINTS.md`.
 
+The per-release plan, sprints and scope rules are in `docs/RELEASES.md`.
+
 Each release is cut from what is finished. Nothing moves up the list until the item above it is done,
 tested (a failing test first), attacked by an adversarial QA pass and looked at in a real window.
 
