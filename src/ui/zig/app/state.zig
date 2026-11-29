@@ -101,6 +101,10 @@ pub const MixerView = extern struct {
     menu_item: Rid,
     /// "Pop out" / "Dock" in the header.
     toggle_button: Rid,
+    /// "Compact" / "Full" in the header.
+    compact_button: Rid,
+    /// The strip of each track (the widget that is collapsed when a compact mixer hides the track).
+    strips: [SERIDIAN_TRACK_COUNT]Rid,
     /// Holds the header menu as its context menu.
     header_title: Rid,
     /// Right-click menus of the name labels; Raven does not own them.
@@ -156,6 +160,10 @@ pub const SeridianApp = extern struct {
     mixer_dock_requested: c_int,
     /// 1 while the docked mixer is hidden by Ctrl+M or `view arrange`; the arrangement takes its room. Per session.
     mixer_hidden: c_int,
+    /// 1 while the mixer is compact: the strips and lanes of the empty tracks at the end are hidden. Per session.
+    mixer_compact: c_int,
+    /// How many tracks, from the first, the strips and lanes show now (layout_math.visibleTrackCount).
+    visible_tracks: c_int,
     /// The `wm size` / `wm place` step waits for the window to map.
     mixer_place_pending: c_int,
     mixer_place_size_only: c_int,

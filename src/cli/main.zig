@@ -68,9 +68,9 @@ const clear_usage = "seridian clear <track 1..8>";
 const auto_usage = "seridian auto <track 1..8> gain <beat >=0> <0..1> | pan <beat> <-1..1> | wet <beat> <0..1>; auto master gain <beat> <0..1>; auto clear <track> gain|pan|wet";
 const eq_usage = "seridian eq <track 1..8> preset drums|bass|pads|lead|harp; eq master tilt on|off";
 const eq_preset_names = [_][]const u8{ "drums", "bass", "pads", "lead", "harp" };
-const view_usage = "seridian view mixer|arrange|toggle";
+const view_usage = "seridian view mixer|arrange|toggle|compact|full";
 /// The words the app's `view` command takes (src/ui/zig/layout_math.zig ViewCommand); e2e `view_commands` keeps them equal.
-const view_words = [_][]const u8{ "mixer", "arrange", "toggle" };
+const view_words = [_][]const u8{ "mixer", "arrange", "toggle", "compact", "full" };
 const save_usage = "seridian save PATH";
 const open_usage = "seridian open PATH";
 const export_usage = "seridian export PATH";
@@ -172,7 +172,7 @@ const commands = [_]Command{
     .{ .name = "clear", .summary = "Remove all notes on a track", .usage = clear_usage, .run = cmdClear },
     .{ .name = "auto", .summary = "Add an automation point (gain, pan, reverb wet, master gain) or clear a lane", .usage = auto_usage, .run = cmdAuto },
     .{ .name = "eq", .summary = "Apply an EQ preset to a track, or switch the master tilt", .usage = eq_usage, .run = cmdEq },
-    .{ .name = "view", .summary = "Show or hide the docked mixer (mixer, arrange or toggle)", .usage = view_usage, .run = cmdView },
+    .{ .name = "view", .summary = "Show or hide the docked mixer (mixer, arrange, toggle); compact or full strips", .usage = view_usage, .run = cmdView },
     .{ .name = "save", .summary = "Save the session to the folder PATH", .usage = save_usage, .run = cmdSave },
     .{ .name = "open", .summary = "Open the session folder PATH", .usage = open_usage, .run = cmdOpen },
     .{ .name = "song", .summary = "Write an arranged demo song (5 tracks, 88 bars) into the app; optional PATH to save", .usage = song.usage, .run = cmdSong },
@@ -1549,10 +1549,12 @@ fn expectRejected(name: []const u8, args: []const []const u8) !void {
     try std.testing.expectError(error.InvalidArgs, buildLine(&buf, name, args));
 }
 
-test "L1: view takes mixer, arrange or toggle and nothing else" {
+test "L1, L6: view takes mixer, arrange, toggle, compact or full and nothing else" {
     try expectLine("view mixer", "view", &.{"mixer"});
     try expectLine("view arrange", "view", &.{"arrange"});
     try expectLine("view toggle", "view", &.{"toggle"});
+    try expectLine("view compact", "view", &.{"compact"});
+    try expectLine("view full", "view", &.{"full"});
     try expectRejected("view", &.{});
     try expectRejected("view", &.{"Mixer"});
     try expectRejected("view", &.{"hide"});

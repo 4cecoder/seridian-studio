@@ -247,11 +247,16 @@ pub fn control_set(argv: [*c][*c]u8, argc: c_int) [*c]const u8 {
 
 /// view mixer|arrange|toggle: shows or hides the docked mixer; the reply says which.
 pub fn control_view(argv: [*c][*c]u8, argc: c_int) [*c]const u8 {
-    const usage: [*c]const u8 = "usage: view mixer|arrange|toggle";
+    const usage: [*c]const u8 = "usage: view mixer|arrange|toggle|compact|full";
     if (argc != 2) return usage;
     const command = layout_math.parseViewCommand(std.mem.span(@as([*:0]const u8, @ptrCast(argv[1])))) orelse return usage;
     const shown = fns.mixer_set_view(command);
-    _ = libc.snprintf(&st.control_ok_detail, st.control_ok_detail.len, "%s", @as([*c]const u8, if (shown) "mixer shown" else "mixer hidden"));
+    const detail: [*c]const u8 = switch (command) {
+        .compact => "mixer compact",
+        .full => "mixer full",
+        .mixer, .arrange, .toggle => if (shown) "mixer shown" else "mixer hidden",
+    };
+    _ = libc.snprintf(&st.control_ok_detail, st.control_ok_detail.len, "%s", detail);
     return null;
 }
 
@@ -667,6 +672,7 @@ pub export fn seridian_raven_run(engine: ?*anyopaque) callconv(.c) c_int {
         fns.update_track_meters();
         fns.popout_poll_geometry();
         fns.mixer_popout_poll();
+        fns.track_visibility_tick();
         control_poll();
         fns.autosave_tick();
         fns.preflight_poll();

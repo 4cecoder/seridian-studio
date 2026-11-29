@@ -158,13 +158,18 @@ for `auto` and `eq`.
 | `view mixer` | `ok mixer shown`. Shows the docked mixer under the arrangement. |
 | `view arrange` | `ok mixer hidden`. Hides it: the arrangement takes the room. |
 | `view toggle` | Flips it; the reply says which way it went. |
+| `view compact` | `ok mixer compact`. The mixer strips and the arrangement lanes of the empty tracks at the end are hidden. A track is empty when it has no clips, no notes, no instrument and is not armed; the track the piano roll shows stays, and at least one track is always shown. Empty tracks between used ones stay. |
+| `view full` | `ok mixer full`. Every track is shown again (the default). |
+
+Compact only hides what is shown: the session still has 8 tracks, `state` still lists 8 and `save` still writes 8. A
+note, an instrument or a clip on a hidden track shows it again. The header of the mixer has a Compact / Full button.
 
 The same switch is Ctrl+M (Cmd+M on macOS) in the window, listed in the help under View. While the Mixer window is
 popped out (Ctrl+Shift+M) the docked mixer is collapsed anyway; the choice is kept and applies when the window docks
 again. The choice lives for the session only: it is not saved in the project and a restart shows the mixer again.
 `state` reports it as `view.mixer`. Any other word, or none, is refused with
 ```
-error: usage: view mixer|arrange|toggle
+error: usage: view mixer|arrange|toggle|compact|full
 ```
 
 ### Files
@@ -244,6 +249,7 @@ a command shows that command's result.
 | `view.arrangement.midi_clips`, `preview_notes` | int | MIDI clips drawn on the timeline (one per track with notes) and the preview notes inside them (at most 512 per clip; more notes are thinned evenly). |
 | `view.ruler.bar_seconds`, `beats_per_bar` | number, int | The arrangement ruler counts in bars: the length of one bar at the current tempo, and its beats. Bar N starts at (N-1) * `bar_seconds`; the transport's `Bar N · Beat M` uses the same rule. |
 | `view.title` | string | The title of the main window: `<session> — Seridian Studio`. The session is the last part of its folder (so it follows `open`, `save` and a copied folder), else the project name, else `Untitled Session`. |
+| `view.compact`, `view.visible_tracks` | bool, int | The mixer is compact, and how many tracks (from track 1) the strips and lanes show: 8 when full. |
 | `view.mixer` | bool | The docked mixer is wanted (see `view`). It stays `true` while the Mixer window is open and holds the strips. |
 
 Each track object:

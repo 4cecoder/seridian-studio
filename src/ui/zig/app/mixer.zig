@@ -185,7 +185,9 @@ pub fn build_track_strip(view: [*c]st.MixerView, i: c_int) raven.Rid {
     _ = raven.Rwidget_add_child(strip, fns.make_panel(view.*.bindings[@intCast(i)].gain_readout, 4.0));
     shown.valid = 1;
 
-    return fns.make_panel(strip, 8.0);
+    const panel = fns.make_panel(strip, 8.0);
+    view.*.strips[@intCast(i)] = panel;
+    return panel;
 }
 
 pub fn build_master_strip(view: [*c]st.MixerView) raven.Rid {
@@ -313,6 +315,13 @@ pub fn on_mixer_toggle_button(button: raven.Rid, user_data: ?*anyopaque) callcon
     on_mixer_menu_toggle(raven.R_INVALID_ID, null);
 }
 
+/// The header button: compact (the empty tracks at the end are hidden) or full.
+pub fn on_mixer_compact_button(button: raven.Rid, user_data: ?*anyopaque) callconv(.c) void {
+    _ = button;
+    _ = user_data;
+    _ = mixer_set_view(if (app.mixer_compact == 0) .compact else .full);
+}
+
 /// Header row of a mixer: the title and a menu that pops the Mixer out or docks it back.
 pub fn build_mixer_header(view: [*c]st.MixerView) raven.Rid {
     const header = fns.make_row(6.0);
@@ -327,6 +336,8 @@ pub fn build_mixer_header(view: [*c]st.MixerView) raven.Rid {
     raven.Rwidget_set_context_menu(title, view.*.menu);
     view.*.toggle_button = fns.add_button(header, "Pop out", &on_mixer_toggle_button, null, raven.R_BUTTON_FLAT);
     raven.Rwidget_set_tooltip(view.*.toggle_button, "Open the mixer in its own window (Ctrl+Shift+M)");
+    view.*.compact_button = fns.add_button(header, "Compact", &on_mixer_compact_button, null, raven.R_BUTTON_FLAT);
+    raven.Rwidget_set_tooltip(view.*.compact_button, "Hide the empty tracks at the end of the mixer and the arrangement");
     popout_buttons_sync();
     return header;
 }
@@ -362,12 +373,14 @@ pub fn mixer_view_init(view: [*c]st.MixerView) void {
     view.*.menu = raven.R_INVALID_ID;
     view.*.menu_item = raven.R_INVALID_ID;
     view.*.toggle_button = raven.R_INVALID_ID;
+    view.*.compact_button = raven.R_INVALID_ID;
     view.*.header_title = raven.R_INVALID_ID;
     view.*.master_fader = raven.R_INVALID_ID;
     view.*.master_meter = raven.R_INVALID_ID;
     view.*.master_gain_readout = raven.R_INVALID_ID;
     var track: c_int = 0;
     while (track < st.SERIDIAN_TRACK_COUNT) : (track += 1) {
+        view.*.strips[@intCast(track)] = raven.R_INVALID_ID;
         view.*.color_menus[@intCast(track)] = raven.R_INVALID_ID;
         view.*.pan_rows[@intCast(track)] = raven.R_INVALID_ID;
         view.*.name_labels[@intCast(track)] = raven.R_INVALID_ID;
@@ -395,6 +408,7 @@ pub fn popout_buttons_sync() void {
     while (i < st.MIXER_VIEW_COUNT) : (i += 1) {
         const view: *st.MixerView = &app.mixers[@intCast(i)];
         if (view.toggle_button != raven.R_INVALID_ID) raven.Rbutton_set_text(view.toggle_button, if (mixer_out != 0) "Dock" else "Pop out");
+        if (view.compact_button != raven.R_INVALID_ID) raven.Rbutton_set_text(view.compact_button, if (app.mixer_compact != 0) "Full" else "Compact");
         if (view.menu_item != raven.R_INVALID_ID) {
             raven.Rmenu_item_set_text(view.menu_item, if (mixer_out != 0) "Dock Mixer (Ctrl+Shift+M)" else "Pop out Mixer (Ctrl+Shift+M)");
         }
@@ -813,6 +827,7 @@ pub fn mixer_popout_open(restore: c_int, x_: c_int, y_: c_int, width_: c_int, he
 
     // The strips now live in the Mixer window: the docked panel gives its room back to the arrangement.
     mixer_apply_visibility();
+    mixer_apply_track_visibility();
     popout_buttons_sync();
     fns.set_status("Mixer popped out");
 }
@@ -826,12 +841,48 @@ pub fn mixer_apply_visibility() void {
     raven.Rwidget_set_visibility(dock_root, if (visible) raven.R_VISIBLE else raven.R_COLLAPSED);
 }
 
+/// Collapses the strips of the tracks past `app.visible_tracks` in both mixers (the master strip stays).
+pub fn mixer_apply_track_visibility() void {
+    var view: c_int = 0;
+    while (view < st.MIXER_VIEW_COUNT) : (view += 1) {
+        var track: c_int = 0;
+        while (track < st.SERIDIAN_TRACK_COUNT) : (track += 1) {
+            const strip = app.mixers[@intCast(view)].strips[@intCast(track)];
+            if (strip == raven.R_INVALID_ID) continue;
+            raven.Rwidget_set_visibility(strip, if (track < app.visible_tracks) raven.R_VISIBLE else raven.R_COLLAPSED);
+        }
+    }
+}
+
+/// Once a frame: when the tracks that hold something (or the density) changed, the arrangement lanes are rebuilt
+/// for the new count, keeping the zoom, and the strips follow. The session's track count is never changed.
+pub fn track_visibility_tick() void {
+    if (app.timeline == raven.R_INVALID_ID) return;
+    if (fns.compute_visible_tracks() == app.visible_tracks) return;
+    var view_start: f64 = 0.0;
+    var view_end: f64 = st.SERIDIAN_DEFAULT_VIEW_SECONDS;
+    raven.Rtimeline_get_view(app.timeline, &view_start, &view_end);
+    fns.populate_timeline(); // takes the new count
+    raven.Rtimeline_set_view(app.timeline, view_start, view_end);
+    mixer_apply_track_visibility();
+}
+
 /// Ctrl+M and the `view` socket command. Returns whether the mixer is wanted afterwards.
 pub fn mixer_set_view(command: layout_math.ViewCommand) bool {
     const shown = layout_math.applyView(command, app.mixer_hidden == 0);
     app.mixer_hidden = if (shown) 0 else 1;
     mixer_apply_visibility();
-    fns.set_status(if (shown) "Mixer shown" else "Mixer hidden: the arrangement has the room");
+    const compact = layout_math.applyDensity(command, app.mixer_compact != 0);
+    if (compact != (app.mixer_compact != 0)) {
+        app.mixer_compact = if (compact) 1 else 0;
+        popout_buttons_sync();
+        track_visibility_tick();
+    }
+    switch (command) {
+        .compact => fns.set_status("Compact mixer: the empty tracks at the end are hidden"),
+        .full => fns.set_status("Full mixer: every track is shown"),
+        .mixer, .arrange, .toggle => fns.set_status(if (shown) "Mixer shown" else "Mixer hidden: the arrangement has the room"),
+    }
     return shown;
 }
 

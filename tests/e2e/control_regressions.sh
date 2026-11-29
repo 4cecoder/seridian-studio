@@ -6,7 +6,7 @@
 # kills only the pid it started.
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
-#   tests: title_follows_session, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
+#   tests: compact_mixer, title_follows_session, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
@@ -457,7 +457,7 @@ test_doc_error_texts() {
 }
 
 test_view_commands() {
-    echo "== view mixer|arrange|toggle shows and hides the docked mixer (L1)"
+    echo "== view mixer|arrange|toggle|compact|full shows and hides the docked mixer (L1)"
     local reply
     [ "$(state_field '.view.mixer')" = "true" ] && pass "the mixer is shown at start" || fail "the mixer is shown at start (got $(state_field '.view.mixer'))"
     reply="$("$CLI" view arrange 2>&1)"
@@ -471,10 +471,10 @@ test_view_commands() {
     "$CLI" view arrange >/dev/null 2>&1; reply="$("$CLI" view mixer 2>&1)"
     [ "$reply" = "ok mixer shown" ] && pass "view mixer: $reply" || fail "view mixer: '$reply'"
     reply="$(raw_send 'view hide\n')"
-    [ "$reply" = "error: usage: view mixer|arrange|toggle" ] && pass "raw socket: $reply" || fail "raw 'view hide': '$reply'"
+    [ "$reply" = "error: usage: view mixer|arrange|toggle|compact|full" ] && pass "raw socket: $reply" || fail "raw 'view hide': '$reply'"
     reply="$(raw_send 'view\n')"
-    [ "$reply" = "error: usage: view mixer|arrange|toggle" ] && pass "raw socket, no word: $reply" || fail "raw 'view': '$reply'"
-    grep -qF 'error: usage: view mixer|arrange|toggle' "$ROOT/docs/CONTROL.md" && pass "docs/CONTROL.md quotes the usage line" || fail "docs/CONTROL.md does not quote the view usage"
+    [ "$reply" = "error: usage: view mixer|arrange|toggle|compact|full" ] && pass "raw socket, no word: $reply" || fail "raw 'view': '$reply'"
+    grep -qF 'error: usage: view mixer|arrange|toggle|compact|full' "$ROOT/docs/CONTROL.md" && pass "docs/CONTROL.md quotes the usage line" || fail "docs/CONTROL.md does not quote the view usage"
 }
 
 test_arrangement_shows_midi() {
@@ -530,7 +530,37 @@ test_title_follows_session() {
     got="$(wait_text '.view.title' "gamma-copy $(printf '\u2014') Seridian Studio")" && pass "open a copied folder: $got" || fail "open copy: title '$got'"
 }
 
-ALL="open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session"
+test_compact_mixer() {
+    echo "== a compact mixer hides the empty tracks at the end and never changes the track count (L6)"
+    local t reply want dir="$WORK/l6" sections
+    for t in 1 2 3 4 5 6 7 8; do "$CLI" clear "$t" >/dev/null 2>&1; "$CLI" set "$t" arm off >/dev/null 2>&1; done
+    "$CLI" note 3 60 0 1 >/dev/null 2>&1
+    # a track holds something when it has notes, an instrument or is armed; the piano roll's track stays too
+    expected_visible() { "$CLI" state >/dev/null 2>&1; jq '([.tracks[] | select(.instrument != "" or .midi_notes > 0 or .armed) | .index] + [.piano_roll.track] | max) + 1' "$STATE"; }
+    [ "$(state_field '.view.compact')" = "false" ] && pass "the mixer starts full" || fail "the mixer starts full"
+    [ "$(wait_text '.view.visible_tracks' 8)" = "8" ] && pass "full shows 8 tracks" || fail "full shows $(state_field '.view.visible_tracks') tracks"
+    reply="$("$CLI" view compact 2>&1)"
+    [ "$reply" = "ok mixer compact" ] && pass "view compact: $reply" || fail "view compact: '$reply'"
+    want="$(expected_visible)"
+    [ "$(wait_text '.view.visible_tracks' "$want")" = "$want" ] && pass "compact shows $want tracks (the last one with notes, an instrument or the piano roll)" || fail "compact shows $(state_field '.view.visible_tracks'), wanted $want"
+    [ "$want" -lt 8 ] && pass "which is fewer than 8" || fail "nothing was hidden: every track holds something, the test cannot tell"
+    [ "$(state_field '.view.mixer')" = "true" ] && pass "compact does not hide the mixer" || fail "compact hid the mixer"
+    [ "$(state_field '.tracks | length')" = "8" ] && pass "state still lists all 8 tracks" || fail "state lists $(state_field '.tracks | length') tracks"
+    "$CLI" note 8 60 0 1 >/dev/null 2>&1
+    [ "$(wait_text '.view.visible_tracks' 8)" = "8" ] && pass "a note on track 8 brings its strip and lane back" || fail "after a note on track 8: $(state_field '.view.visible_tracks') tracks"
+    "$CLI" clear 8 >/dev/null 2>&1; "$CLI" note 3 62 1 1 >/dev/null 2>&1
+    want="$(expected_visible)"
+    [ "$(wait_text '.view.visible_tracks' "$want")" = "$want" ] && pass "clearing it and editing track 3 hides it again ($want)" || fail "after clearing: $(state_field '.view.visible_tracks'), wanted $want"
+    "$CLI" save "$dir" >/dev/null 2>&1
+    sections="$(grep -c '^\[Track[0-9]\]' "$dir/project.daw")"
+    [ "$sections" = "8" ] && pass "the saved project still holds 8 tracks" || fail "the saved project holds $sections tracks"
+    reply="$("$CLI" view full 2>&1)"
+    [ "$reply" = "ok mixer full" ] && pass "view full: $reply" || fail "view full: '$reply'"
+    [ "$(wait_text '.view.visible_tracks' 8)" = "8" ] && pass "full shows 8 tracks again" || fail "full shows $(state_field '.view.visible_tracks')"
+    for t in 3; do "$CLI" clear "$t" >/dev/null 2>&1; done
+}
+
+ALL="open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"

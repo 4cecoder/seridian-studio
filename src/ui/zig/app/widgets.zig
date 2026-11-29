@@ -418,14 +418,32 @@ pub fn refresh_midi_blocks() void {
     }
 }
 
+const layout_math = @import("../layout_math.zig");
+
+/// How many tracks, from the first, the strips and lanes show now: all of them in a full mixer, in a compact one
+/// those up to the last that holds clips, notes, an instrument or an armed track, plus the track the piano roll shows.
+pub fn compute_visible_tracks() c_int {
+    var used: [st.SERIDIAN_TRACK_COUNT]bool = undefined;
+    var track: c_int = 0;
+    while (track < st.SERIDIAN_TRACK_COUNT) : (track += 1) {
+        used[@intCast(track)] = ext.track_get_clip_count(app.engine, track) > 0 or
+            ext.midi_clip_get_note_count(track) > 0 or
+            ext.audio_engine_track_has_instrument(app.engine, track) != 0 or
+            ext.audio_engine_get_track_arm(app.engine, track) != 0;
+    }
+    const keep: ?usize = if (app.piano_track >= 0) @intCast(app.piano_track) else null;
+    return @intCast(layout_math.visibleTrackCount(&used, app.mixer_compact != 0, keep));
+}
+
 pub fn populate_timeline() void {
     app.clip_count = 0;
     app.selected_item = -1;
     raven.Rtimeline_clear(app.timeline);
     raven.Rtimeline_set_duration(app.timeline, 180.0);
     raven.Rtimeline_set_view(app.timeline, 0.0, st.SERIDIAN_DEFAULT_VIEW_SECONDS);
+    app.visible_tracks = compute_visible_tracks();
     var track: c_int = 0;
-    while (track < st.SERIDIAN_TRACK_COUNT) : (track += 1) {
+    while (track < app.visible_tracks) : (track += 1) {
         var fallback_name: [16]u8 = undefined;
         const name = track_display_name(track, &fallback_name, fallback_name.len);
         const timeline_track = raven.Rtimeline_add_track(app.timeline, name);
