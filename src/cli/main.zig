@@ -61,6 +61,7 @@ const wm_usage = wm_layer.usage_all;
 const play_usage = "seridian play";
 const stop_usage = "seridian stop";
 const bpm_usage = "seridian bpm <20..300>";
+const timesig_usage = "seridian timesig <num>/<den>  (num 1..32, den 2, 4, 8 or 16, for example 6/8)";
 const instruments_usage = "seridian instruments";
 const set_usage = "seridian set <track 1..8> gain <0..1.5> | pan <-1..1> | mute|solo|arm on|off | reverb on|off | reverb wet <0..1> | name TEXT (1..24 printable characters) | instrument NAME (see `seridian instruments`)";
 const note_usage = "seridian note <track 1..8> <pitch 0..127> <start >=0> <length >0> [velocity 1..127]";
@@ -166,6 +167,7 @@ const commands = [_]Command{
     .{ .name = "play", .summary = "Start playback in the running app", .usage = play_usage, .run = cmdPlay },
     .{ .name = "stop", .summary = "Stop playback in the running app", .usage = stop_usage, .run = cmdStop },
     .{ .name = "bpm", .summary = "Set the tempo (20..300)", .usage = bpm_usage, .run = cmdBpm },
+    .{ .name = "timesig", .summary = "Set the time signature (for example 6/8): the ruler and the Bar/Beat readout follow it", .usage = timesig_usage, .run = cmdTimesig },
     .{ .name = "instruments", .summary = "List the instrument names `set N instrument` accepts, one per line", .usage = instruments_usage, .run = cmdInstruments },
     .{ .name = "set", .summary = "Set a track's gain, pan, mute, solo, arm, reverb, name or instrument", .usage = set_usage, .run = cmdSet },
     .{ .name = "note", .summary = "Add a note: track, pitch, start beat, length in beats, optional velocity", .usage = note_usage, .run = cmdNote },
@@ -652,6 +654,10 @@ fn cmdBpm(allocator: std.mem.Allocator, io: std.Io, env: *const Env, args: []con
     return sendCommand(allocator, io, env, "bpm", args);
 }
 
+fn cmdTimesig(allocator: std.mem.Allocator, io: std.Io, env: *const Env, args: []const []const u8) !u8 {
+    return sendCommand(allocator, io, env, "timesig", args);
+}
+
 fn cmdSet(allocator: std.mem.Allocator, io: std.Io, env: *const Env, args: []const []const u8) !u8 {
     return sendCommand(allocator, io, env, "set", args);
 }
@@ -875,6 +881,11 @@ fn buildLine(buf: []u8, name: []const u8, args: []const []const u8) ArgError![]c
         const bpm = try parseFloatIn(args[0], 20, 300);
         return std.fmt.bufPrint(buf, "bpm {d}", .{bpm}) catch too_long;
     }
+    if (std.mem.eql(u8, name, "timesig")) {
+        if (args.len != 1) return error.InvalidArgs;
+        const sig = control_limits.parseTimeSig(args[0]) orelse return error.InvalidArgs;
+        return std.fmt.bufPrint(buf, "timesig {d}/{d}", .{ sig.num, sig.den }) catch too_long;
+    }
     if (std.mem.eql(u8, name, "view")) {
         if (args.len != 1) return error.InvalidArgs;
         for (view_words) |word| {
@@ -1003,6 +1014,10 @@ fn describeProblem(buf: []u8, name: []const u8, args: []const []const u8) []cons
     if (eql(u8, name, "bpm")) {
         if (args.len != 1) return countProblem(buf, "bpm takes 1 argument", args.len);
         return floatProblem(buf, "tempo", args[0], 20, 300) orelse fallback;
+    }
+    if (eql(u8, name, "timesig")) {
+        if (args.len != 1) return countProblem(buf, "timesig takes 1 argument", args.len);
+        return given(buf, control_limits.time_sig_message, args[0]);
     }
     if (eql(u8, name, "clear")) {
         if (args.len != 1) return countProblem(buf, "clear takes 1 argument", args.len);
@@ -1550,6 +1565,15 @@ fn expectRejected(name: []const u8, args: []const []const u8) !void {
 }
 
 test "L1, L6: view takes mixer, arrange, toggle, compact or full and nothing else" {
+    try expectLine("timesig 6/8", "timesig", &.{"6/8"});
+    try expectLine("timesig 4/4", "timesig", &.{"4/4"});
+    try expectLine("timesig 32/16", "timesig", &.{"32/16"});
+    try expectRejected("timesig", &.{});
+    try expectRejected("timesig", &.{"6"});
+    try expectRejected("timesig", &.{"0/4"});
+    try expectRejected("timesig", &.{"4/3"});
+    try expectRejected("timesig", &.{"33/4"});
+    try expectRejected("timesig", &.{ "6/8", "extra" });
     try expectLine("view mixer", "view", &.{"mixer"});
     try expectLine("view arrange", "view", &.{"arrange"});
     try expectLine("view toggle", "view", &.{"toggle"});
@@ -1692,6 +1716,11 @@ test "describeProblem covers tempo, set, eq, auto and clear" {
     try expectProblem("track must be a whole number 1..8, got '0'", "clear", &.{"0"});
     try expectProblem("lane must be gain, pan or wet, got 'volume'", "auto", &.{ "1", "volume", "0", "0.5" });
     try expectProblem("value must be a number 0..1, got '2'", "auto", &.{ "1", "gain", "0", "2" });
+}
+
+test "describeProblem names the time signature rule (G8)" {
+    try expectProblem("time signature must be 1..32 over 2, 4, 8 or 16, for example 6/8, got '4/3'", "timesig", &.{"4/3"});
+    try expectProblem("timesig takes 1 argument, got 0", "timesig", &.{});
 }
 
 test "describeProblem falls back to a plain message for shapes it does not know" {

@@ -98,7 +98,7 @@ test "time inside clip rejects zero length" {
 test "bar beat at start" {
     var bar: c_int = 0;
     var beat: c_int = 0;
-    ui_math.ui_bar_beat(0.0, 120.0, 4, &bar, &beat);
+    ui_math.ui_bar_beat(0.0, 120.0, 4, 4, &bar, &beat);
     try expect(bar == 1);
     try expect(beat == 1);
 }
@@ -107,10 +107,10 @@ test "bar beat advances per beat and bar" {
     var bar: c_int = 0;
     var beat: c_int = 0;
     // 120 BPM -> 0.5s per beat. 2.0s = beat 5 = bar 2, beat 1 in 4/4.
-    ui_math.ui_bar_beat(2.0, 120.0, 4, &bar, &beat);
+    ui_math.ui_bar_beat(2.0, 120.0, 4, 4, &bar, &beat);
     try expect(bar == 2);
     try expect(beat == 1);
-    ui_math.ui_bar_beat(0.5, 120.0, 4, &bar, &beat);
+    ui_math.ui_bar_beat(0.5, 120.0, 4, 4, &bar, &beat);
     try expect(bar == 1);
     try expect(beat == 2);
 }
@@ -118,7 +118,7 @@ test "bar beat advances per beat and bar" {
 test "bar beat rejects invalid tempo" {
     var bar: c_int = 99;
     var beat: c_int = 99;
-    ui_math.ui_bar_beat(3.0, 0.0, 4, &bar, &beat);
+    ui_math.ui_bar_beat(3.0, 0.0, 4, 4, &bar, &beat);
     try expect(bar == 0);
     try expect(beat == 0);
 }

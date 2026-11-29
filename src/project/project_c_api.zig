@@ -119,13 +119,13 @@ export fn project_get_time_sig_den() callconv(.c) c_int {
     return 4;
 }
 
-/// Set time signature
-export fn project_set_time_sig(num: c_int, den: c_int) callconv(.c) void {
-    if (g_project) |project| {
-        project.header.time_sig_num = @intCast(std.math.clamp(num, 1, 16));
-        project.header.time_sig_den = @intCast(std.math.clamp(den, 1, 16));
-        project.markDirty();
-    }
+/// Set the time signature: 0 when it was set, -1 when it is not 1..32 over 2, 4, 8 or 16 (nothing changes).
+export fn project_set_time_sig(num: c_int, den: c_int) callconv(.c) c_int {
+    const project = g_project orelse return -1;
+    if (!project_mod.project.validTimeSig(num, den)) return -1;
+    project.header.setTimeSig(num, den);
+    project.markDirty();
+    return 0;
 }
 
 /// Get master volume
@@ -755,4 +755,20 @@ test "an old project file without effects or automation still opens and clears t
     try testing.expectEqual(@as(c_int, 0), project_apply_engine(@ptrCast(&engine)));
     try testing.expect(!engine.trackHasReverb(2));
     try testing.expectEqualStrings("Drums", std.mem.span(project_get_track_name(0)));
+}
+
+test "project_set_time_sig takes 1..32 over 2, 4, 8, 16 and refuses the rest (G8)" {
+    var allocator: std.mem.Allocator = std.testing.allocator;
+    try std.testing.expectEqual(@as(c_int, 0), project_init(@ptrCast(&allocator)));
+    defer project_deinit();
+    try std.testing.expectEqual(@as(c_int, 0), project_set_time_sig(6, 8));
+    try std.testing.expectEqual(@as(c_int, 6), project_get_time_sig_num());
+    try std.testing.expectEqual(@as(c_int, 8), project_get_time_sig_den());
+    try std.testing.expectEqual(@as(c_int, -1), project_set_time_sig(0, 4));
+    try std.testing.expectEqual(@as(c_int, -1), project_set_time_sig(33, 4));
+    try std.testing.expectEqual(@as(c_int, -1), project_set_time_sig(4, 3));
+    try std.testing.expectEqual(@as(c_int, 6), project_get_time_sig_num());
+    try std.testing.expectEqual(@as(c_int, 8), project_get_time_sig_den());
+    try std.testing.expectEqual(@as(c_int, 0), project_set_time_sig(32, 2));
+    try std.testing.expectEqual(@as(c_int, 32), project_get_time_sig_num());
 }

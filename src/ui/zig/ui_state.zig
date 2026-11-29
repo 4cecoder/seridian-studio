@@ -75,6 +75,8 @@ pub const UiView = extern struct {
     /// The ruler counts in bars: how long one bar is at this tempo, and how many beats it holds.
     ruler_bar_seconds: f64,
     beats_per_bar: c_int,
+    /// The time signature's denominator (the note value of a beat).
+    beat_unit: c_int,
     /// 1 while the mixer is compact (trailing empty tracks hidden), and how many tracks the strips and lanes show.
     mixer_compact: c_int,
     visible_tracks: c_int,
@@ -211,7 +213,7 @@ pub export fn ui_state_format(state: ?*const UiState, buffer: [*c]u8, buffer_siz
     cursor_put(&cursor, "}");
     cursor_put(&cursor, ",\"view\":{\"title\":");
     cursor_put_json_string(&cursor, &s.view.title);
-    cursor_printf(&cursor, ",\"mixer\":%s,\"arrangement\":{\"empty_hint\":%s,\"midi_clips\":%d,\"preview_notes\":%d,\"seconds\":%.3f,\"preview_rebuilds\":%d},\"ruler\":{\"bar_seconds\":%.3f,\"beats_per_bar\":%d},\"compact\":%s,\"visible_tracks\":%d}}", .{
+    cursor_printf(&cursor, ",\"mixer\":%s,\"arrangement\":{\"empty_hint\":%s,\"midi_clips\":%d,\"preview_notes\":%d,\"seconds\":%.3f,\"preview_rebuilds\":%d},\"ruler\":{\"bar_seconds\":%.3f,\"beats_per_bar\":%d,\"beat_unit\":%d},\"compact\":%s,\"visible_tracks\":%d}}", .{
         yes_no(s.view.mixer_shown),
         yes_no(s.view.empty_hint),
         s.view.midi_clips,
@@ -220,6 +222,7 @@ pub export fn ui_state_format(state: ?*const UiState, buffer: [*c]u8, buffer_siz
         s.view.preview_rebuilds,
         s.view.ruler_bar_seconds,
         s.view.beats_per_bar,
+        s.view.beat_unit,
         yes_no(s.view.mixer_compact),
         s.view.visible_tracks,
     });

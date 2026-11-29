@@ -350,6 +350,7 @@ pub fn write_state_snapshot() void {
         const grid = fns.ruler_grid();
         state.view.ruler_bar_seconds = ruler_math.barStartSeconds(grid, 2);
         state.view.beats_per_bar = @intCast(grid.beats_per_bar);
+        state.view.beat_unit = @intCast(grid.beat_unit);
     }
     if (app.timeline != raven.R_INVALID_ID) state.view.arrangement_seconds = raven.Rtimeline_get_duration(app.timeline);
     state.view.preview_rebuilds = st.preview_rebuilds;

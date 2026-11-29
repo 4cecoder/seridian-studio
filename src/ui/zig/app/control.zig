@@ -117,6 +117,15 @@ pub fn control_show_piano_track(track: c_int) void {
     fns.piano_roll_reload();
 }
 
+/// `timesig NUM/DEN`: sets the time signature the ruler, the Bar/Beat readout and the saved project use.
+pub fn control_timesig(argv: [*c][*c]u8, argc: c_int) [*c]const u8 {
+    if (argc != 2) return "usage: timesig <num>/<den>";
+    const sig = control_limits.parseTimeSig(std.mem.span(@as([*:0]const u8, @ptrCast(argv[1])))) orelse return control_limits.time_sig_message;
+    if (ext.project_set_time_sig(sig.num, sig.den) != 0) return control_limits.time_sig_message;
+    fns.time_signature_changed();
+    return null;
+}
+
 pub fn control_note(argv: [*c][*c]u8, argc: c_int) [*c]const u8 {
     var track: c_int = 0;
     var pitch: c_long = 0;
@@ -422,6 +431,7 @@ pub fn control_run_line(line: [*c]u8) [*c]const u8 {
         fns.bpm_apply(bpm);
         return null;
     }
+    if (libc.strcmp(name, "timesig") == 0) return control_timesig(&argv, argc);
     if (libc.strcmp(name, "view") == 0) return control_view(&argv, argc);
     if (libc.strcmp(name, "set") == 0) return control_set(&argv, argc);
     if (libc.strcmp(name, "auto") == 0) return control_auto(&argv, argc);

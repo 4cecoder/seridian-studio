@@ -67,13 +67,14 @@ pub fn ui_time_splits_clip(start: f64, duration: f64, time: f64) c_int {
 
 /// 1-based bar and beat for a playhead position. Writes 0 and 0 for an invalid tempo or time signature instead of
 /// dividing by zero.
-pub fn ui_bar_beat(seconds: f64, bpm: f32, numerator: c_int, bar: *c_int, beat: *c_int) void {
-    if (bpm <= 0.0 or numerator <= 0) {
+pub fn ui_bar_beat(seconds: f64, bpm: f32, numerator: c_int, denominator: c_int, bar: *c_int, beat: *c_int) void {
+    if (bpm <= 0.0 or numerator <= 0 or denominator <= 0) {
         bar.* = 0;
         beat.* = 0;
         return;
     }
-    const beats = seconds * @as(f64, bpm) / 60.0;
+    // The tempo counts quarter notes; a beat is a 1/denominator note, so there are denominator / 4 beats per quarter.
+    const beats = seconds * @as(f64, bpm) / 60.0 * @as(f64, @floatFromInt(denominator)) / 4.0;
     // (long long)floor(beats): the conversion truncates, as in C.
     const whole_beats: c_longlong = @intFromFloat(floor(beats));
     bar.* = @as(c_int, @intCast(@divTrunc(whole_beats, numerator))) + 1;

@@ -445,6 +445,8 @@ fn parseProjectIni(project: *Project, content: []const u8) !void {
             };
         }
     }
+    // A hand-edited or damaged signature (0, 99, 3/5) must not reach the ruler: 4/4 instead (docs/QA.md B36, B37).
+    project.header.setTimeSig(project.header.time_sig_num, project.header.time_sig_den);
 }
 
 fn parseKeyValue(project: *Project, section: []const u8, key: []const u8, value: []const u8) !void {
@@ -810,4 +812,24 @@ test "a track name read from project.daw follows the rules of set N name (B32)" 
     try testing.expectEqualStrings("Track 5", project.tracks[4].getName());
     try testing.expectEqualStrings("Track 6", project.tracks[5].getName());
     try testing.expectEqualStrings("yyyyyyyyyyyyyyyyyyyyyyyy", project.tracks[6].getName());
+}
+
+test "a time signature read from project.daw is clamped to 1..32 over 2, 4, 8 or 16, else 4/4 (B36, B37)" {
+    const testing = std.testing;
+    const cases = [_]struct { ini: []const u8, num: u8, den: u8 }{
+        .{ .ini = "[Project]\ntime_sig_num = 6\ntime_sig_den = 8\n", .num = 6, .den = 8 },
+        .{ .ini = "[Project]\ntime_sig_num = 0\ntime_sig_den = 4\n", .num = 4, .den = 4 },
+        .{ .ini = "[Project]\ntime_sig_num = 99\ntime_sig_den = 4\n", .num = 4, .den = 4 },
+        .{ .ini = "[Project]\ntime_sig_num = 3\ntime_sig_den = 5\n", .num = 4, .den = 4 },
+        .{ .ini = "[Project]\ntime_sig_num = 3\n", .num = 3, .den = 4 },
+        .{ .ini = "[Project]\ntime_sig_den = 8\n", .num = 4, .den = 8 },
+        .{ .ini = "[Project]\ntime_sig_num = x\ntime_sig_den = 8\n", .num = 4, .den = 8 },
+        .{ .ini = "[Project]\nname = a\n", .num = 4, .den = 4 },
+    };
+    for (cases) |case| {
+        var project = Project.init();
+        try parseProjectIni(&project, case.ini);
+        try testing.expectEqual(case.num, project.header.time_sig_num);
+        try testing.expectEqual(case.den, project.header.time_sig_den);
+    }
 }

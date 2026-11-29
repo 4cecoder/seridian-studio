@@ -6,7 +6,7 @@
 # kills only the pid it started.
 #
 # Usage: tests/e2e/control_regressions.sh [test-name ...]
-#   tests: note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
+#   tests: time_signature, note_edit_rebuilds_one_clip, arrangement_follows_the_song, symlinked_session_saves, compact_mixer, title_follows_session, ruler_follows_tempo, view_commands, arrangement_shows_midi, open_restores_bpm_and_master, relative_paths_are_absolute, one_command_per_request, single_instance, instruments_round_trip, reverb_from_the_cli, transport_replies, note_limits_agree, file_errors_name_the_cause, state_is_fresh_after_a_command, track_names, effects_survive_save_and_open, open_validates_track_names, auto_beat_limit, plain_decimals_only, doc_error_texts
 # Requires: zig-out/bin/seridian and zig-out/bin/seridian-studio-headless
 #   (zig build -Dheadless=true), jq, python3. Exit code 0 when all selected tests pass.
 
@@ -614,7 +614,35 @@ test_note_edit_rebuilds_one_clip() {
     "$CLI" bpm 120 >/dev/null 2>&1
 }
 
-ALL="note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
+test_time_signature() {
+    echo "== the time signature is settable, honoured by the ruler and saved (B36, B37, G8)"
+    local t reply got dir="$WORK/g8"
+    for t in 1 2 3 4 5 6 7 8; do "$CLI" clear "$t" >/dev/null 2>&1; done
+    "$CLI" bpm 120 >/dev/null 2>&1
+    reply="$("$CLI" timesig 6/8 2>&1)"
+    [ "$reply" = "ok" ] && pass "timesig 6/8: $reply" || fail "timesig 6/8: '$reply'"
+    got="$(wait_field .view.ruler.bar_seconds 1.5)" && pass "a 6/8 bar is 1.5 s at 120 bpm: $got" || fail "6/8 bar_seconds $got"
+    [ "$(state_field '.view.ruler.beats_per_bar')" = "6" ] && [ "$(state_field '.view.ruler.beat_unit')" = "8" ] && pass "state reports 6 beats of 1/8" || fail "state reports $(state_field '.view.ruler')"
+    "$CLI" save "$dir" >/dev/null 2>&1
+    grep -q '^time_sig_num = 6' "$dir/project.daw" && grep -q '^time_sig_den = 8' "$dir/project.daw" && pass "the saved project holds 6/8" || fail "project.daw: $(grep time_sig "$dir/project.daw" | tr '\n' ' ')"
+    "$CLI" timesig 3/4 >/dev/null 2>&1
+    "$CLI" open "$dir" >/dev/null 2>&1
+    got="$(wait_field .view.ruler.bar_seconds 1.5)" && [ "$(state_field '.view.ruler.beat_unit')" = "8" ] && pass "open brings 6/8 back: $got" || fail "after open: $(state_field '.view.ruler')"
+    for bad in 0/4 4/3 33/4 x 4 6/8/2; do
+        reply="$(raw_send "timesig $bad\n")"
+        case "$reply" in "error: time signature must be"*|"error: usage: timesig"*) pass "timesig $bad refused: $reply" ;; *) fail "timesig $bad answered '$reply'" ;; esac
+    done
+    [ "$(state_field '.view.ruler.beats_per_bar')" = "6" ] && pass "a refused signature changed nothing" || fail "a refused signature changed the ruler"
+    sed -i 's/^time_sig_num.*/time_sig_num = 0/; s/^time_sig_den.*/time_sig_den = 3/' "$dir/project.daw"
+    "$CLI" open "$dir" >/dev/null 2>&1
+    got="$(wait_field .view.ruler.bar_seconds 2.0)" && [ "$(state_field '.view.ruler.beats_per_bar')" = "4" ] && pass "a damaged signature in the file loads as 4/4: $got" || fail "damaged signature: $(state_field '.view.ruler')"
+    sed -i 's/^time_sig_num.*/time_sig_num = 99/; s/^time_sig_den.*/time_sig_den = 4/' "$dir/project.daw"
+    "$CLI" open "$dir" >/dev/null 2>&1
+    [ "$(wait_text '.view.ruler.beats_per_bar' 4)" = "4" ] && pass "99 beats per bar loads as 4/4" || fail "99/4: $(state_field '.view.ruler')"
+    "$CLI" timesig 4/4 >/dev/null 2>&1
+}
+
+ALL="time_signature note_edit_rebuilds_one_clip arrangement_follows_the_song symlinked_session_saves open_restores_bpm_and_master relative_paths_are_absolute one_command_per_request single_instance instruments_round_trip reverb_from_the_cli transport_replies note_limits_agree file_errors_name_the_cause state_is_fresh_after_a_command track_names effects_survive_save_and_open open_validates_track_names auto_beat_limit plain_decimals_only doc_error_texts view_commands arrangement_shows_midi ruler_follows_tempo title_follows_session compact_mixer"
 SELECTED="${*:-$ALL}"
 for name in $SELECTED; do
     "test_$name"

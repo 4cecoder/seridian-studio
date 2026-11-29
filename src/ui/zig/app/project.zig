@@ -511,6 +511,8 @@ pub fn session_signature() u64 {
     const tempo = ext.audio_engine_get_tempo(app.engine);
     hash = hash_bytes(hash, &tempo, @sizeOf(@TypeOf(tempo)));
     hash = hash_bytes(hash, &app.master_gain, @sizeOf(@TypeOf(app.master_gain)));
+    const time_sig = [2]c_int{ ext.project_get_time_sig_num(), ext.project_get_time_sig_den() };
+    hash = hash_bytes(hash, &time_sig, @sizeOf(@TypeOf(time_sig)));
     const engine_signature = ext.project_engine_signature(app.engine);
     hash = hash_bytes(hash, &engine_signature, @sizeOf(@TypeOf(engine_signature)));
     var track: c_int = 0;

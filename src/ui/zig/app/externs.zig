@@ -177,6 +177,8 @@ pub extern fn project_get_track_armed(track: c_int) c_int;
 pub extern fn project_set_track_instrument(track: c_int, instrument_type: c_int) void;
 pub extern fn project_get_track_instrument(track: c_int) c_int;
 pub extern fn project_get_time_sig_num() c_int;
+pub extern fn project_get_time_sig_den() c_int;
+pub extern fn project_set_time_sig(num: c_int, den: c_int) c_int;
 pub extern fn project_new() c_int;
 pub extern fn project_save(folder_path: [*c]const u8) c_int;
 pub extern fn project_save_as(folder_path: [*c]const u8) c_int;

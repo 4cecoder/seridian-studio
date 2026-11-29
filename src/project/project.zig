@@ -211,6 +211,15 @@ pub const TrackState = struct {
 // Project Header
 // =============================================================================
 
+/// Largest time signature numerator the ruler, the readout and the control socket accept.
+pub const MAX_TIME_SIG_NUM = 32;
+
+/// True for a numerator 1..MAX_TIME_SIG_NUM over a denominator of 2, 4, 8 or 16 (a note value that exists).
+pub fn validTimeSig(num: i64, den: i64) bool {
+    if (num < 1 or num > MAX_TIME_SIG_NUM) return false;
+    return den == 2 or den == 4 or den == 8 or den == 16;
+}
+
 /// Main project header
 pub const ProjectHeader = struct {
     /// Magic bytes for validation
@@ -248,6 +257,13 @@ pub const ProjectHeader = struct {
 
     /// Reserved for future use (keeps struct stable for version 1)
     _reserved: [64]u8 = std.mem.zeroes([64]u8),
+
+    /// Sets the time signature. Anything but 1..MAX_TIME_SIG_NUM over 2, 4, 8 or 16 falls back to 4/4 (docs/QA.md B36).
+    pub fn setTimeSig(self: *ProjectHeader, num: i64, den: i64) void {
+        const ok = validTimeSig(num, den);
+        self.time_sig_num = if (ok) @intCast(num) else 4;
+        self.time_sig_den = if (ok) @intCast(den) else 4;
+    }
 
     pub fn setName(self: *ProjectHeader, name: []const u8) void {
         const len = @min(name.len, NAME_LEN - 1);
@@ -385,4 +401,35 @@ test "clip state name" {
 
     clip.setFilePath("Audio/recording_001.wav");
     try testing.expectEqualStrings("Audio/recording_001.wav", clip.getFilePath());
+}
+
+test "validTimeSig: 1..32 over 2, 4, 8 or 16 only" {
+    try std.testing.expect(validTimeSig(4, 4));
+    try std.testing.expect(validTimeSig(6, 8));
+    try std.testing.expect(validTimeSig(7, 16));
+    try std.testing.expect(validTimeSig(32, 2));
+    try std.testing.expect(validTimeSig(1, 2));
+    try std.testing.expect(!validTimeSig(0, 4));
+    try std.testing.expect(!validTimeSig(33, 4));
+    try std.testing.expect(!validTimeSig(-1, 4));
+    try std.testing.expect(!validTimeSig(4, 0));
+    try std.testing.expect(!validTimeSig(4, 1));
+    try std.testing.expect(!validTimeSig(4, 3));
+    try std.testing.expect(!validTimeSig(4, 32));
+}
+
+test "setTimeSig: a valid signature is kept, anything else falls back to 4/4 (B36)" {
+    var header = ProjectHeader{};
+    header.setTimeSig(6, 8);
+    try std.testing.expectEqual(@as(u8, 6), header.time_sig_num);
+    try std.testing.expectEqual(@as(u8, 8), header.time_sig_den);
+    header.setTimeSig(0, 8);
+    try std.testing.expectEqual(@as(u8, 4), header.time_sig_num);
+    try std.testing.expectEqual(@as(u8, 4), header.time_sig_den);
+    header.setTimeSig(6, 8);
+    header.setTimeSig(99, 4);
+    try std.testing.expectEqual(@as(u8, 4), header.time_sig_num);
+    header.setTimeSig(5, 3);
+    try std.testing.expectEqual(@as(u8, 4), header.time_sig_num);
+    try std.testing.expectEqual(@as(u8, 4), header.time_sig_den);
 }

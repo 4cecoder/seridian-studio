@@ -261,8 +261,14 @@ test "L3: format reports the bar length the ruler counts in" {
     var state = sampleState();
     state.view.ruler_bar_seconds = 2.0;
     state.view.beats_per_bar = 4;
-    const out = format(&state, &json);
-    try expectContains(out.text, "\"ruler\":{\"bar_seconds\":2.000,\"beats_per_bar\":4}");
+    state.view.beat_unit = 4;
+    var out = format(&state, &json);
+    try expectContains(out.text, "\"ruler\":{\"bar_seconds\":2.000,\"beats_per_bar\":4,\"beat_unit\":4}");
+    state.view.ruler_bar_seconds = 1.5;
+    state.view.beats_per_bar = 6;
+    state.view.beat_unit = 8;
+    out = format(&state, &json);
+    try expectContains(out.text, "\"ruler\":{\"bar_seconds\":1.500,\"beats_per_bar\":6,\"beat_unit\":8}");
 }
 
 test "L2: format reports what the arrangement shows" {
@@ -270,10 +276,12 @@ test "L2: format reports what the arrangement shows" {
     var state = sampleState();
     state.view.empty_hint = 1;
     var out = format(&state, &json);
-    try expectContains(out.text, "\"mixer\":false,\"arrangement\":{\"empty_hint\":true,\"midi_clips\":0,\"preview_notes\":0},");
+    try expectContains(out.text, "\"mixer\":false,\"arrangement\":{\"empty_hint\":true,\"midi_clips\":0,\"preview_notes\":0,\"seconds\":0.000,\"preview_rebuilds\":0},");
     state.view.empty_hint = 0;
     state.view.midi_clips = 2;
     state.view.preview_notes = 791;
+    state.view.arrangement_seconds = 356.0;
+    state.view.preview_rebuilds = 5;
     out = format(&state, &json);
-    try expectContains(out.text, "\"arrangement\":{\"empty_hint\":false,\"midi_clips\":2,\"preview_notes\":791}");
+    try expectContains(out.text, "\"arrangement\":{\"empty_hint\":false,\"midi_clips\":2,\"preview_notes\":791,\"seconds\":356.000,\"preview_rebuilds\":5}");
 }

@@ -72,6 +72,12 @@ Tracks are numbered 1 to 8 on the wire. `state` numbers them from 0 (`index`).
 | `stop` | none | `ok stopped`, or `ok stopped (already)` when it was stopped. |
 | `bpm V` | tempo 20..300 | `ok`. Errors: `usage: bpm <20..300>`, `bpm must be 20..300`. |
 
+| `timesig N/D` | N 1..32, D 2, 4, 8 or 16 | `ok`. Sets the time signature: the ruler, the `Bar N · Beat M` readout and the arrangement length follow it, and `save` writes it. Errors: `usage: timesig <num>/<den>`, `time signature must be 1..32 over 2, 4, 8 or 16, for example 6/8`. |
+
+The tempo counts quarter notes. A bar is N beats of a 1/D note, so it lasts N * 4 / D quarter notes: 4/4 at 120 bpm is
+2.0 s, 6/8 is 1.5 s, 3/2 is 3.0 s. A project file with a time signature outside the table above (a `time_sig_num` of 0
+or 99, a `time_sig_den` of 3) loads as 4/4.
+
 `play` and `stop` exit 0 either way: "already" is information, not a failure. The reply is printed on stdout.
 
 ### Mixer: `set`
@@ -247,7 +253,9 @@ a command shows that command's result.
 | `audio.output_device`, `sample_rate`, `buffer_size`, `backend` | | The audio output. `backend` is `none` when no audio server was found. |
 | `view.arrangement.empty_hint` | bool | The arrangement shows "No clips in this session yet". It is `false` as soon as there is an audio clip or a track with notes. |
 | `view.arrangement.midi_clips`, `preview_notes` | int | MIDI clips drawn on the timeline (one per track with notes) and the preview notes inside them (at most 512 per clip; more notes are thinned evenly). |
-| `view.ruler.bar_seconds`, `beats_per_bar` | number, int | The arrangement ruler counts in bars: the length of one bar at the current tempo, and its beats. Bar N starts at (N-1) * `bar_seconds`; the transport's `Bar N · Beat M` uses the same rule. |
+| `view.arrangement.seconds` | number | How long the timeline is: the end of the last clip or note rounded up to a whole bar, plus one bar, never below 180 s and never above 3600 s (a note beyond that stays in the session, but the window does not scroll to it). |
+| `view.arrangement.preview_rebuilds` | int | MIDI clip previews redrawn since the app started. A note edit redraws the clip of its track only; a tempo change or `open` redraws all of them. |
+| `view.ruler.bar_seconds`, `beats_per_bar`, `beat_unit` | number, int, int | The arrangement ruler counts in bars: the length of one bar at the current tempo, its beats, and the note value of a beat (the time signature's denominator). Bar N starts at (N-1) * `bar_seconds`; the transport's `Bar N · Beat M` uses the same rule. |
 | `view.title` | string | The title of the main window: `<session> — Seridian Studio`. The session is the last part of its folder (so it follows `open`, `save` and a copied folder), else the project name, else `Untitled Session`. |
 | `view.compact`, `view.visible_tracks` | bool, int | The mixer is compact, and how many tracks (from track 1) the strips and lanes show: 8 when full. |
 | `view.mixer` | bool | The docked mixer is wanted (see `view`). It stays `true` while the Mixer window is open and holds the strips. |

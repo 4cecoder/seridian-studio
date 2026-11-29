@@ -246,7 +246,7 @@ pub fn session_has_content() c_int {
 pub fn update_position(seconds: f64) void {
     var bar: c_int = 0;
     var beat: c_int = 0;
-    ui_math.ui_bar_beat(seconds, ext.audio_engine_get_tempo(app.engine), ext.project_get_time_sig_num(), &bar, &beat);
+    ui_math.ui_bar_beat(seconds, ext.audio_engine_get_tempo(app.engine), ext.project_get_time_sig_num(), ext.project_get_time_sig_den(), &bar, &beat);
     if (bar == 0) return;
     var text: [48]u8 = undefined;
     _ = libc.snprintf(&text, text.len, "Bar %d · Beat %d", bar, beat);
@@ -516,6 +516,7 @@ pub fn ruler_grid() ruler_math.Grid {
     return .{
         .bpm = ext.audio_engine_get_tempo(app.engine),
         .beats_per_bar = @intCast(@max(ext.project_get_time_sig_num(), 0)),
+        .beat_unit = @intCast(@max(ext.project_get_time_sig_den(), 0)),
     };
 }
 
@@ -545,6 +546,14 @@ pub fn redraw_ruler() void {
     var view_end: f64 = 0.0;
     raven.Rtimeline_get_view(app.timeline, &view_start, &view_end);
     raven.Rtimeline_set_view(app.timeline, view_start, view_end);
+}
+
+/// The time signature changed: the ruler, the bar length (so the arrangement length) and the readout follow it.
+pub fn time_signature_changed() void {
+    update_arrangement_length();
+    redraw_ruler();
+    update_position(raven.Rtimeline_get_time(app.timeline));
+    set_status("Time signature updated");
 }
 
 pub fn on_bpm_changed(input: raven.Rid, bpm: f64, user_data: ?*anyopaque) callconv(.c) void {

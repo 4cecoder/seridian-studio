@@ -6,10 +6,14 @@ const std = @import("std");
 const testing = std.testing;
 const ui_math = @import("ui_math.zig");
 
-/// The tempo and the bar length the ruler counts in. A beat is a quarter note, as in the transport readout.
+/// The tempo and the bar length the ruler counts in. The tempo is in quarter notes per minute; the beat is the note
+/// value of the time signature's denominator, as in the transport readout.
 pub const Grid = struct {
     bpm: f64,
     beats_per_bar: u32,
+    /// The denominator of the time signature: a bar of `beats_per_bar` beats of 1/`beat_unit` notes. A beat is
+    /// 4 / beat_unit quarter notes long (an eighth in 6/8), the tempo counts quarter notes.
+    beat_unit: u32 = 4,
 };
 
 /// The bar and beat of a time, both counted from 1.
@@ -39,12 +43,16 @@ const bar_ladder = [_]u32{ 1, 2, 4, 8, 16, 32, 64, 128, 256, 512 };
 const beat_epsilon: f64 = 1e-6;
 
 fn usable(grid: Grid) Grid {
-    if (std.math.isFinite(grid.bpm) and grid.bpm > 0.0 and grid.beats_per_bar > 0) return grid;
+    if (std.math.isFinite(grid.bpm) and grid.bpm > 0.0 and grid.beats_per_bar > 0 and validUnit(grid.beat_unit)) return grid;
     return fallback;
 }
 
+fn validUnit(unit: u32) bool {
+    return unit == 2 or unit == 4 or unit == 8 or unit == 16;
+}
+
 fn secondsPerBeat(grid: Grid) f64 {
-    return 60.0 / grid.bpm;
+    return 60.0 / grid.bpm * 4.0 / @as(f64, @floatFromInt(grid.beat_unit));
 }
 
 /// Where bar `bar` (counted from 1) starts, in seconds.
@@ -135,7 +143,7 @@ test "barBeatAt agrees with the transport readout (ui_bar_beat) away from the bo
                 if (into_beat < 0.001 or into_beat > 0.999) continue;
                 var bar: c_int = 0;
                 var beat: c_int = 0;
-                ui_math.ui_bar_beat(seconds, @floatCast(bpm), @intCast(num), &bar, &beat);
+                ui_math.ui_bar_beat(seconds, @floatCast(bpm), @intCast(num), 4, &bar, &beat);
                 const mine = barBeatAt(grid, seconds);
                 try testing.expectEqual(@as(u32, @intCast(bar)), mine.bar);
                 try testing.expectEqual(@as(u32, @intCast(beat)), mine.beat);
@@ -252,4 +260,51 @@ test "rulerStep: huge and tiny zoom levels stay finite" {
         try testing.expect(std.math.isFinite(step.seconds) and step.seconds > 0.0);
         try testing.expect(step.minor >= 1);
     }
+}
+
+test "a 6/8 bar is six eighths: 1.5 s at 120 bpm, and its beats are eighths (B37)" {
+    const g = Grid{ .bpm = 120, .beats_per_bar = 6, .beat_unit = 8 };
+    try testing.expectApproxEqAbs(@as(f64, 1.5), barStartSeconds(g, 2), 1e-12);
+    try testing.expectApproxEqAbs(@as(f64, 3.0), barStartSeconds(g, 3), 1e-12);
+    const second_beat = barBeatAt(g, 0.26);
+    try testing.expectEqual(@as(u32, 1), second_beat.bar);
+    try testing.expectEqual(@as(u32, 2), second_beat.beat);
+    const next_bar = barBeatAt(g, 1.51);
+    try testing.expectEqual(@as(u32, 2), next_bar.bar);
+    try testing.expectEqual(@as(u32, 1), next_bar.beat);
+    // 3/2 is three half notes: 3 s at 120 bpm
+    try testing.expectApproxEqAbs(@as(f64, 3.0), barStartSeconds(.{ .bpm = 120, .beats_per_bar = 3, .beat_unit = 2 }, 2), 1e-12);
+    // 7/16 is seven sixteenths: 0.875 s
+    try testing.expectApproxEqAbs(@as(f64, 0.875), barStartSeconds(.{ .bpm = 120, .beats_per_bar = 7, .beat_unit = 16 }, 2), 1e-12);
+    // 4/4 is unchanged
+    try testing.expectApproxEqAbs(@as(f64, 2.0), barStartSeconds(.{ .bpm = 120, .beats_per_bar = 4 }, 2), 1e-12);
+}
+
+test "barBeatAt and the transport readout agree for every denominator" {
+    var seed: u64 = 99;
+    for ([_]u32{ 2, 4, 8, 16 }) |den| {
+        for ([_]u32{ 1, 3, 6, 7, 12 }) |num| {
+            const grid = Grid{ .bpm = 100, .beats_per_bar = num, .beat_unit = den };
+            const spb = 60.0 / 100.0 * 4.0 / @as(f64, @floatFromInt(den));
+            var i: usize = 0;
+            while (i < 100) : (i += 1) {
+                seed = seed *% 6364136223846793005 +% 1442695040888963407;
+                const seconds = @as(f64, @floatFromInt(seed >> 40)) / 16777216.0 * 200.0;
+                const into_beat = @mod(seconds, spb) / spb;
+                if (into_beat < 0.001 or into_beat > 0.999) continue;
+                var bar: c_int = 0;
+                var beat: c_int = 0;
+                ui_math.ui_bar_beat(seconds, 100.0, @intCast(num), @intCast(den), &bar, &beat);
+                const mine = barBeatAt(grid, seconds);
+                try testing.expectEqual(@as(u32, @intCast(bar)), mine.bar);
+                try testing.expectEqual(@as(u32, @intCast(beat)), mine.beat);
+            }
+        }
+    }
+}
+
+test "an unusable denominator falls back to 4/4 like an unusable numerator" {
+    const expected = barStartSeconds(.{ .bpm = 120, .beats_per_bar = 4 }, 2);
+    try testing.expectEqual(expected, barStartSeconds(.{ .bpm = 120, .beats_per_bar = 6, .beat_unit = 3 }, 2));
+    try testing.expectEqual(expected, barStartSeconds(.{ .bpm = 120, .beats_per_bar = 6, .beat_unit = 0 }, 2));
 }

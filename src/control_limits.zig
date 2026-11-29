@@ -94,3 +94,39 @@ test "track names" {
 test "limits render as whole numbers" {
     try std.testing.expectEqualStrings("start must be a number of beats 0..1000000", start_message);
 }
+
+/// Largest time signature numerator (src/project/project.zig MAX_TIME_SIG_NUM keeps the same number).
+pub const max_time_sig_num: u8 = 32;
+
+/// Message for a time signature that is not 1..32 over 2, 4, 8 or 16.
+pub const time_sig_message = std.fmt.comptimePrint("time signature must be 1..{d} over 2, 4, 8 or 16, for example 6/8", .{max_time_sig_num});
+
+/// A time signature as typed on the wire: `NUM/DEN`.
+pub const TimeSig = struct { num: u8, den: u8 };
+
+/// Parses `NUM/DEN` (plain digits on both sides) into a usable time signature: NUM 1..32, DEN 2, 4, 8 or 16.
+/// Null for anything else, so the CLI and the app refuse the same texts.
+pub fn parseTimeSig(text: []const u8) ?TimeSig {
+    const slash = std.mem.indexOfScalar(u8, text, '/') orelse return null;
+    const num_text = text[0..slash];
+    const den_text = text[slash + 1 ..];
+    if (num_text.len == 0 or den_text.len == 0 or num_text.len > 3 or den_text.len > 3) return null;
+    for (num_text) |c| if (c < '0' or c > '9') return null;
+    for (den_text) |c| if (c < '0' or c > '9') return null;
+    const num = std.fmt.parseInt(u8, num_text, 10) catch return null;
+    const den = std.fmt.parseInt(u8, den_text, 10) catch return null;
+    if (num < 1 or num > max_time_sig_num) return null;
+    if (den != 2 and den != 4 and den != 8 and den != 16) return null;
+    return .{ .num = num, .den = den };
+}
+
+test "parseTimeSig takes NUM/DEN with NUM 1..32 and DEN 2, 4, 8 or 16 only" {
+    const ok = parseTimeSig("6/8").?;
+    try std.testing.expectEqual(@as(u8, 6), ok.num);
+    try std.testing.expectEqual(@as(u8, 8), ok.den);
+    try std.testing.expectEqual(@as(u8, 32), parseTimeSig("32/2").?.num);
+    try std.testing.expectEqual(@as(u8, 1), parseTimeSig("1/16").?.num);
+    for ([_][]const u8{ "", "6", "/8", "6/", "6/8/2", "0/4", "33/4", "4/3", "4/1", "4/32", "-4/4", "+4/4", "4 /4", "4/ 4", "a/b", "06/8x", "4.0/4", "999999999999/4", "4/0x8" }) |bad| {
+        try std.testing.expect(parseTimeSig(bad) == null);
+    }
+}

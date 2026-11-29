@@ -47,6 +47,7 @@ pub const populate_timeline = widgets.populate_timeline;
 pub const on_play = widgets.on_play;
 pub const on_stop = widgets.on_stop;
 pub const ruler_grid = widgets.ruler_grid;
+pub const time_signature_changed = widgets.time_signature_changed;
 pub const install_ruler = widgets.install_ruler;
 pub const redraw_ruler = widgets.redraw_ruler;
 pub const on_bpm_changed = widgets.on_bpm_changed;
