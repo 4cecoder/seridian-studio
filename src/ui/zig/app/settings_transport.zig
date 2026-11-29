@@ -4,6 +4,8 @@ const std = @import("std");
 const raven = @import("raven");
 const st = @import("state.zig");
 const ext = @import("externs.zig");
+const responsive = @import("responsive.zig");
+const responsive_math = @import("../responsive_math.zig");
 const libc = @import("libc.zig");
 const fns = @import("fns.zig");
 const palette = @import("../palette.zig");
@@ -257,14 +259,22 @@ pub fn on_open_settings(button: raven.Rid, user_data: ?*anyopaque) callconv(.c) 
     raven.Rdialog_open(app.window, panel, &on_settings_closed, null);
 }
 
+/// Registers a header button with the responsive row: it can move into the "More" menu, which runs its handler.
+fn header_item(button: raven.Rid, text: [*:0]const u8, shed: u8, leaves: bool, click: raven.RButtonClickedCallback) void {
+    const width = fns.responsive_button_width(button, text);
+    fns.responsive_register(&responsive.header, .{ .widget = button, .full = width, .compact = width, .shed = shed, .leaves = leaves, .menu_text = text, .click = click });
+}
+
 pub fn build_header() raven.Rid {
-    const row: raven.Rid = fns.make_row(18.0);
+    const row: raven.Rid = fns.make_row(responsive.header.gap);
     const brand: raven.Rid = fns.make_column(2.0);
     const brand_name: raven.Rid = fns.make_label("SERIDIAN", 17.0, &st.accent_cyan);
     const brand_subtitle: raven.Rid = fns.make_label("STUDIO  ·  SERIDIAN.DEV", 12.0, &st.muted_text);
     _ = raven.Rwidget_add_child(brand, brand_name);
     _ = raven.Rwidget_add_child(brand, brand_subtitle);
     _ = raven.Rwidget_add_child(row, brand);
+    const brand_width = @max(fns.responsive_text_width("SERIDIAN", 17.0), fns.responsive_text_width("STUDIO  ·  SERIDIAN.DEV", 12.0));
+    fns.responsive_register(&responsive.header, .{ .widget = brand, .full = brand_width, .compact = brand_width, .shed = 0, .leaves = false });
 
     const divider: raven.Rid = raven.Rwidget_create(raven.R_WIDGET_SEPARATOR);
     _ = raven.Rwidget_add_child(row, divider);
@@ -274,27 +284,46 @@ pub fn build_header() raven.Rid {
     raven.Rslot_set_fill(app.project_label, 1.0);
     raven.Rslot_set_valign(app.project_label, raven.R_VALIGN_CENTER);
     _ = raven.Rwidget_add_child(row, app.project_label);
+    fns.responsive_register(&responsive.header, .{ .widget = app.project_label, .full = 0.0, .compact = 0.0, .shed = SHED_SESSION_NAME, .label_size = 15.0, .max_width = responsive.SESSION_NAME_MAX_WIDTH });
 
     app.midi_header_label = fns.make_label("MIDI input: none connected", 12.0, &st.muted_text);
     raven.Rwidget_set_tooltip(app.midi_header_label, "Connected MIDI input device; choose the port on the Session tab");
     raven.Rslot_set_valign(app.midi_header_label, raven.R_VALIGN_CENTER);
     _ = raven.Rwidget_add_child(row, app.midi_header_label);
+    fns.responsive_register(&responsive.header, .{ .widget = app.midi_header_label, .full = 0.0, .compact = 0.0, .shed = SHED_MIDI_LABEL, .label_size = 12.0, .max_width = 360.0 });
 
     const new_button: raven.Rid = fns.add_button(row, "New", &fns.on_new_project, null, raven.R_BUTTON_FLAT);
     raven.Rwidget_set_tooltip(new_button, "Create an empty session (Ctrl+N). Current mixer contents will be cleared");
+    header_item(new_button, "New", 2, true, &fns.on_new_project);
     const open_button: raven.Rid = fns.add_button(row, "Open session", &fns.on_open_project, null, raven.R_BUTTON_FLAT);
     raven.Rwidget_set_tooltip(open_button, "Open a saved Seridian Studio session folder (Ctrl+O)");
+    header_item(open_button, "Open session", 3, true, &fns.on_open_project);
     const save_button: raven.Rid = fns.add_button(row, "Save", &fns.on_save_project, null, raven.R_BUTTON_DEFAULT);
     raven.Rwidget_set_tooltip(save_button, "Save this session to its current folder (Ctrl+S)");
+    header_item(save_button, "Save", 0, false, &fns.on_save_project);
     const save_as_button: raven.Rid = fns.add_button(row, "Save As", &on_save_as_button, null, raven.R_BUTTON_FLAT);
     set_shortcut_tooltip(save_as_button, "Save this session to a new folder", ext.SERIDIAN_ACTION_FILE_SAVE_AS);
+    header_item(save_as_button, "Save As", 5, true, &on_save_as_button);
     const export_button: raven.Rid = fns.add_button(row, "Export WAV", &on_export_button, null, raven.R_BUTTON_FLAT);
     set_shortcut_tooltip(export_button, "Render the mix to a WAV file", ext.SERIDIAN_ACTION_FILE_EXPORT_WAV);
+    header_item(export_button, "Export WAV", 6, true, &on_export_button);
     const settings_button: raven.Rid = fns.add_button(row, "Settings", &on_open_settings, null, raven.R_BUTTON_FLAT);
     raven.Rwidget_set_tooltip(settings_button, "Audio devices, sample rate and buffer size");
+    header_item(settings_button, "Settings", 4, true, &on_open_settings);
     fns.build_preflight_indicator(row);
+    const indicator = fns.preflight_indicator_widget();
+    if (indicator != raven.R_INVALID_ID) {
+        const width = fns.responsive_button_width(indicator, "Checking system…");
+        fns.responsive_register(&responsive.header, .{ .widget = indicator, .full = width, .compact = width, .shed = SHED_SYSTEM_CHECK, .menu_text = "System check", .click = &fns.on_open_preflight });
+    }
+    fns.responsive_add_more(&responsive.header, row);
     return fns.make_panel(row, 12.0);
 }
+
+/// Which header items go first when the window is narrow: the larger, the earlier (responsive_math.Item.shed).
+const SHED_SESSION_NAME: u8 = 7;
+const SHED_MIDI_LABEL: u8 = 9;
+const SHED_SYSTEM_CHECK: u8 = 8;
 
 /// Tooltip "<what> (<shortcut>)", the shortcut text coming from the keymap table.
 fn set_shortcut_tooltip(widget: raven.Rid, what: [*c]const u8, action: ext.SeridianAction) void {
@@ -375,47 +404,110 @@ pub fn make_bpm_step_button(text: [*c]const u8, tooltip: [*c]const u8, callback:
     return button;
 }
 
+/// Widgets of the transport whose form changes with the window width (see `transport_apply_*`).
+var transport_tempo_label: raven.Rid = raven.R_INVALID_ID;
+var transport_tap_button: raven.Rid = raven.R_INVALID_ID;
+
+const BUTTON_HEIGHT: f32 = 44.0;
+const BUTTON_FULL_WIDTH: f32 = 104.0;
+const ICON_BUTTON_WIDTH: f32 = 44.0;
+const CLOCK_FULL_WIDTH: f32 = 220.0;
+const CLOCK_COMPACT_WIDTH: f32 = 160.0;
+const CLOCK_FULL_SIZE: f32 = 40.0;
+const CLOCK_COMPACT_SIZE: f32 = 28.0;
+const TEMPO_SPACING: f32 = 6.0;
+
+/// A transport button that shows an icon and a word, or only the icon when the row is tight.
+fn apply_button_form(button: raven.Rid, full_text: [*:0]const u8, icon_text: [*:0]const u8, form: responsive_math.Form) void {
+    if (form == .compact) {
+        raven.Rbutton_set_text(button, icon_text);
+        raven.Rwidget_set_size(button, ICON_BUTTON_WIDTH, BUTTON_HEIGHT);
+    } else {
+        raven.Rbutton_set_text(button, full_text);
+        raven.Rwidget_set_size(button, BUTTON_FULL_WIDTH, BUTTON_HEIGHT);
+    }
+}
+
+fn apply_play(form: responsive_math.Form) void {
+    apply_button_form(app.play_button, "▶  Play", "▶", form);
+}
+
+fn apply_stop(form: responsive_math.Form) void {
+    apply_button_form(app.stop_button, "■  Stop", "■", form);
+}
+
+var transport_split_button: raven.Rid = raven.R_INVALID_ID;
+
+fn apply_split(form: responsive_math.Form) void {
+    apply_button_form(transport_split_button, "✂  Split", "✂", form);
+}
+
+fn apply_clock(form: responsive_math.Form) void {
+    const compact = form == .compact;
+    raven.Rlabel_set_text_size(app.clock_label, if (compact) CLOCK_COMPACT_SIZE else CLOCK_FULL_SIZE);
+    raven.Rwidget_set_size(app.clock_label, if (compact) CLOCK_COMPACT_WIDTH else CLOCK_FULL_WIDTH, if (compact) 40.0 else 56.0);
+    raven.Rwidget_set_size(app.position_label, if (compact) CLOCK_COMPACT_WIDTH else CLOCK_FULL_WIDTH, -1.0);
+}
+
+/// Compact tempo: the BPM word and Tap go; the steppers and the field stay.
+fn apply_tempo(form: responsive_math.Form) void {
+    const visibility: raven.RVisibility = if (form == .compact) raven.R_COLLAPSED else raven.R_VISIBLE;
+    raven.Rwidget_set_visibility(transport_tempo_label, visibility);
+    raven.Rwidget_set_visibility(transport_tap_button, visibility);
+}
+
+/// Which transport items give way first when the window is narrow: the larger, the earlier.
+const SHED_COUNT_IN: u8 = 9;
+const SHED_LOOP: u8 = 8;
+const SHED_METRONOME: u8 = 7;
+const SHED_SPLIT: u8 = 6;
+const SHED_STATE_PILL: u8 = 10;
+
 pub fn build_transport() raven.Rid {
-    const bar: raven.Rid = fns.make_row(24.0);
+    const bar: raven.Rid = fns.make_row(responsive.transport.gap);
 
     // Group 1: transport buttons, 44 px tall, with icon and label.
-    const transport: raven.Rid = fns.make_row(8.0);
-    app.play_button = fns.make_fixed_button("▶  Play", 104.0, 44.0);
+    app.play_button = fns.make_fixed_button("▶  Play", BUTTON_FULL_WIDTH, BUTTON_HEIGHT);
     raven.Rbutton_set_clicked_callback(app.play_button, &fns.on_play, null);
-    _ = raven.Rwidget_add_child(transport, app.play_button);
-    app.stop_button = fns.make_fixed_button("■  Stop", 104.0, 44.0);
+    _ = raven.Rwidget_add_child(bar, app.play_button);
+    fns.responsive_register(&responsive.transport, .{ .widget = app.play_button, .full = BUTTON_FULL_WIDTH, .compact = ICON_BUTTON_WIDTH, .shed = 4, .leaves = false, .apply = &apply_play });
+    app.stop_button = fns.make_fixed_button("■  Stop", BUTTON_FULL_WIDTH, BUTTON_HEIGHT);
     raven.Rbutton_set_clicked_callback(app.stop_button, &fns.on_stop, null);
     raven.Rwidget_set_tooltip(app.stop_button, "Stop playback and return to the beginning (Enter)");
     fns.style_fill_button(app.stop_button, &st.color_stop_red, &st.color_readout);
-    _ = raven.Rwidget_add_child(transport, app.stop_button);
-    app.record_button = fns.make_fixed_button("●", 44.0, 44.0);
+    _ = raven.Rwidget_add_child(bar, app.stop_button);
+    fns.responsive_register(&responsive.transport, .{ .widget = app.stop_button, .full = BUTTON_FULL_WIDTH, .compact = ICON_BUTTON_WIDTH, .shed = 3, .leaves = false, .apply = &apply_stop });
+    app.record_button = fns.make_fixed_button("●", 44.0, BUTTON_HEIGHT);
     raven.Rwidget_set_metric(app.record_button, raven.R_METRIC_CORNER_RADIUS, 22.0);
     fns.style_fill_button(app.record_button, &st.color_record_red, &st.color_readout);
     raven.Rwidget_set_tooltip(app.record_button, "Record is not available yet: the audio engine has no record control to call from the UI");
     raven.Rwidget_set_enabled(app.record_button, 0);
-    _ = raven.Rwidget_add_child(transport, app.record_button);
-    const split_button: raven.Rid = fns.make_fixed_button("✂  Split", 104.0, 44.0);
-    raven.Rbutton_set_clicked_callback(split_button, &fns.on_split_button, null);
-    raven.Rwidget_set_tooltip(split_button, "Split the selected clip, or every clip under the playhead, at the playhead (Ctrl+E, Cmd+E on macOS)");
-    _ = raven.Rwidget_add_child(transport, split_button);
-    _ = raven.Rwidget_add_child(bar, transport);
+    _ = raven.Rwidget_add_child(bar, app.record_button);
+    fns.responsive_register(&responsive.transport, .{ .widget = app.record_button, .full = 44.0, .compact = 44.0, .shed = 0, .leaves = false });
+    transport_split_button = fns.make_fixed_button("✂  Split", BUTTON_FULL_WIDTH, BUTTON_HEIGHT);
+    raven.Rbutton_set_clicked_callback(transport_split_button, &fns.on_split_button, null);
+    raven.Rwidget_set_tooltip(transport_split_button, "Split the selected clip, or every clip under the playhead, at the playhead (Ctrl+E, Cmd+E on macOS)");
+    _ = raven.Rwidget_add_child(bar, transport_split_button);
+    fns.responsive_register(&responsive.transport, .{ .widget = transport_split_button, .full = BUTTON_FULL_WIDTH, .compact = ICON_BUTTON_WIDTH, .shed = SHED_SPLIT, .menu_text = "Split at playhead", .click = &fns.on_split_button, .apply = &apply_split });
 
     // Group 2: time readout, large, with Bar and Beat beneath.
     const time_group: raven.Rid = fns.make_column(2.0);
-    app.clock_label = fns.make_label("00:00.000", 40.0, &st.color_readout);
+    app.clock_label = fns.make_label("00:00.000", CLOCK_FULL_SIZE, &st.color_readout);
     raven.Rlabel_set_font(app.clock_label, raven.Rfont_get_variant(raven.Rfont_get_monospace(), raven.R_FONT_BOLD));
-    raven.Rwidget_set_size(app.clock_label, 220.0, 56.0);
+    raven.Rwidget_set_size(app.clock_label, CLOCK_FULL_WIDTH, 56.0);
     raven.Rwidget_set_tooltip(app.clock_label, "Playhead time (minutes:seconds.milliseconds)");
     _ = raven.Rwidget_add_child(time_group, app.clock_label);
     app.position_label = fns.make_label("Bar 1 · Beat 1", 16.0, &st.muted_text);
-    raven.Rwidget_set_size(app.position_label, 220.0, -1.0);
+    raven.Rwidget_set_size(app.position_label, CLOCK_FULL_WIDTH, -1.0);
     raven.Rwidget_set_tooltip(app.position_label, "Playhead position in bars and beats");
     _ = raven.Rwidget_add_child(time_group, app.position_label);
     _ = raven.Rwidget_add_child(bar, time_group);
+    fns.responsive_register(&responsive.transport, .{ .widget = time_group, .full = CLOCK_FULL_WIDTH, .compact = CLOCK_COMPACT_WIDTH, .shed = 1, .leaves = false, .apply = &apply_clock });
 
     // Group 3: tempo field with steppers and tap tempo.
-    const tempo: raven.Rid = fns.make_row(6.0);
+    const tempo: raven.Rid = fns.make_row(TEMPO_SPACING);
     const tempo_label: raven.Rid = fns.make_label("BPM", 12.0, &st.muted_text);
+    transport_tempo_label = tempo_label;
     raven.Rslot_set_valign(tempo_label, raven.R_VALIGN_CENTER);
     _ = raven.Rwidget_add_child(tempo, tempo_label);
     _ = raven.Rwidget_add_child(tempo, make_bpm_step_button("−", "Lower tempo by 1 BPM", &on_bpm_down));
@@ -430,11 +522,15 @@ pub fn build_transport() raven.Rid {
     _ = raven.Rwidget_add_child(tempo, app.bpm_input);
     _ = raven.Rwidget_add_child(tempo, make_bpm_step_button("+", "Raise tempo by 1 BPM", &on_bpm_up));
     const tap: raven.Rid = fns.make_fixed_button("Tap", 52.0, 32.0);
+    transport_tap_button = tap;
     raven.Rbutton_set_clicked_callback(tap, &on_tap_tempo, null);
     raven.Rbutton_set_style(tap, raven.R_BUTTON_FLAT);
     raven.Rwidget_set_tooltip(tap, "Tap in time with the music to set the tempo");
     _ = raven.Rwidget_add_child(tempo, tap);
     _ = raven.Rwidget_add_child(bar, tempo);
+    const tempo_compact: f32 = 28.0 + 64.0 + 28.0 + 2.0 * TEMPO_SPACING;
+    const tempo_full: f32 = tempo_compact + fns.responsive_text_width("BPM", 12.0) + 52.0 + 2.0 * TEMPO_SPACING;
+    fns.responsive_register(&responsive.transport, .{ .widget = tempo, .full = tempo_full, .compact = tempo_compact, .shed = 2, .leaves = false, .apply = &apply_tempo });
 
     const spacer: raven.Rid = raven.Rwidget_create(raven.R_WIDGET_SPACER);
     raven.Rslot_set_fill(spacer, 1.0);
@@ -449,6 +545,9 @@ pub fn build_transport() raven.Rid {
     raven.Rborder_set_background(app.state_pill, st.color_idle_grey[0], st.color_idle_grey[1], st.color_idle_grey[2], 1.0);
     raven.Rborder_set_corner_radius(app.state_pill, 14.0, 14.0, 14.0, 14.0);
     _ = raven.Rwidget_add_child(bar, app.state_pill);
+    const pill_width = fns.responsive_text_width("PLAYING", 13.0) * 1.15 + 12.0 + 2.0;
+    fns.responsive_register(&responsive.transport, .{ .widget = app.state_pill, .full = pill_width, .compact = pill_width, .shed = SHED_STATE_PILL, .text_source = app.engine_status });
+    fns.responsive_add_more(&responsive.transport, bar);
     return fns.make_panel(bar, 10.0);
 }
 

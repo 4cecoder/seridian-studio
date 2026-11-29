@@ -88,6 +88,12 @@ pub fn preflight_poll() void {
 fn set_indicator_text(text: [*:0]const u8) void {
     if (indicator == raven.R_INVALID_ID) return;
     raven.Rbutton_set_text(indicator, text);
+    fns.responsive_header_button_text(indicator, text);
+}
+
+/// The header's "System check" button, for the responsive header (R_INVALID_ID before it is built).
+pub fn preflight_indicator_widget() Rid {
+    return indicator;
 }
 
 fn set_message(text: [*:0]const u8) void {
@@ -101,6 +107,7 @@ fn update_indicator(report: *const report_mod.CReport) void {
     var buffer: [64]u8 = undefined;
     const text = report_mod.indicatorText(summary, &buffer) catch "System check";
     raven.Rbutton_set_text(indicator, text.ptr);
+    fns.responsive_header_button_text(indicator, text.ptr);
     switch (summary.worst) {
         report_mod.status_ok, report_mod.status_info => {
             raven.Rbutton_set_style(indicator, raven.R_BUTTON_FLAT);

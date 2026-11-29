@@ -687,6 +687,7 @@ pub export fn seridian_raven_run(engine: ?*anyopaque) callconv(.c) c_int {
         fns.popout_poll_geometry();
         fns.mixer_popout_poll();
         fns.track_visibility_tick();
+        fns.responsive_tick();
         control_poll();
         fns.autosave_tick();
         fns.preflight_poll();

@@ -18,6 +18,7 @@ SECTIONS = [
     "control.zig",
     "preflight_panel.zig",
     "idle_inhibit_ui.zig",
+    "responsive.zig",
 ]
 
 here = Path(__file__).resolve().parent
